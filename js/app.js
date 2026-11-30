@@ -430,7 +430,7 @@
   const photo = { img: null, url: '', timer: 0, result: null, autoName: '' };
   const resultCv = $('#photo-result');
   resultCv.width = W; resultCv.height = H;
-  const opts = { colors: $('#opt-colors'), smooth: $('#opt-smooth'), detail: $('#opt-detail') };
+  const opts = { detail: $('#opt-detail'), lines: $('#opt-lines'), smooth: $('#opt-smooth'), thickness: $('#opt-thickness') };
 
   function showPhoto() {
     flushSave();
@@ -475,7 +475,7 @@
     $('#photo-create').disabled = true;
     // невелика пауза, щоб встиг з’явитися напис «Обробка…»
     photo.timer = setTimeout(() => {
-      const o = { colors: +opts.colors.value, smooth: +opts.smooth.value, detail: +opts.detail.value, cover: $('#opt-cover').checked };
+      const o = { detail: +opts.detail.value, lines: +opts.lines.value, smooth: +opts.smooth.value, thickness: +opts.thickness.value, cover: $('#opt-cover').checked };
       photo.result = window.FWPhoto.toLineArt(photo.img, o);
       resultCv.getContext('2d').drawImage(photo.result, 0, 0);
       $('#photo-busy').hidden = true;
