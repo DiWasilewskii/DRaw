@@ -820,6 +820,8 @@
   const page = (id, title, subtitle, fn) => { const raw = fn(); return { id, v: 2, title, subtitle, svg: lineArt(raw), ref: refArt(raw) }; };
 
   window.FW_PAGES = [
+    // растрові сторінки, згенеровані в Canva (лише вільний режим — без кольорового зразка)
+    { id: 'dragons', v: 1, title: 'Дракон і маля', subtitle: 'Чорний дракон оберігає маленького дракончика', src: 'img/pages/dragons.png' },
     page('tairn', 'Тейрн', 'Чорний дракон під повним місяцем', tairn),
     page('andarna', 'Андарна', 'Маленька драконка з пір’ястим хвостом', andarna),
     page('basgiath', 'Басгіат', 'Військовий коледж на скелі', basgiath),
