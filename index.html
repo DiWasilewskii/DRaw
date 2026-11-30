@@ -31,7 +31,58 @@
         <h1>Розмальовки за мотивами «Четвертого крила»</h1>
         <p>Оберіть сторінку — і розфарбовуйте прямо в браузері: заливкою одним дотиком або пензлем. Прогрес зберігається автоматично, а готовий малюнок можна завантажити чи роздрукувати.</p>
       </div>
+      <h2 class="section-title">Мої розмальовки</h2>
+      <div id="my-gallery" class="gallery gallery-mine"></div>
+      <h2 class="section-title">За мотивами книги</h2>
       <div id="gallery" class="gallery"></div>
+    </section>
+
+    <!-- Розмальовка з фото -->
+    <section id="photo-view" hidden>
+      <div class="editor-bar">
+        <a class="btn btn-ghost" href="#/">← Усі сторінки</a>
+        <h2>Розмальовка з фото</h2>
+        <div class="bar-actions"></div>
+      </div>
+      <div class="editor">
+        <div class="photo-main">
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="photo-input" accept="image/*" hidden>
+            <span class="dz-icon" aria-hidden="true">🖼️</span>
+            <strong>Оберіть фото або перетягніть його сюди</strong>
+            <span>Найкраще підходять чіткі фото з одним головним об’єктом: улюбленець, людина, будинок, квітка.</span>
+          </label>
+          <div class="photo-result" id="photo-result-wrap" hidden>
+            <canvas id="photo-result"></canvas>
+            <div class="loading" id="photo-busy" hidden>Обробка…</div>
+          </div>
+        </div>
+        <aside class="panel">
+          <div class="group" id="photo-source-group" hidden>
+            <h3>Оригінал</h3>
+            <img id="photo-source" class="photo-source" alt="Завантажене фото">
+            <button class="btn" id="photo-change" type="button">Інше фото</button>
+          </div>
+          <div class="group">
+            <h3>Налаштування</h3>
+            <label class="size"><span>Кількість відтінків: <b id="v-colors">6</b></span>
+              <input type="range" id="opt-colors" min="3" max="10" value="6"></label>
+            <label class="size"><span>Згладжування: <b id="v-smooth">3</b></span>
+              <input type="range" id="opt-smooth" min="1" max="8" value="3"></label>
+            <label class="size"><span>Дрібні деталі: <b id="v-detail">2</b></span>
+              <input type="range" id="opt-detail" min="1" max="5" value="2"></label>
+            <label class="check"><input type="checkbox" id="opt-cover" checked> <span>На всю сторінку (обрізати краї)</span></label>
+          </div>
+          <div class="group">
+            <h3>Назва</h3>
+            <input type="text" id="photo-name" class="text-input" maxlength="40" placeholder="Моя розмальовка">
+          </div>
+          <div class="group actions">
+            <button class="btn btn-primary" id="photo-create" disabled>Створити розмальовку</button>
+            <p class="note">Фото обробляється лише у вашому браузері й нікуди не надсилається.</p>
+          </div>
+        </aside>
+      </div>
     </section>
 
     <!-- Редактор -->
@@ -102,6 +153,7 @@
   </footer>
 
   <script src="js/pages.js"></script>
+  <script src="js/photo.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

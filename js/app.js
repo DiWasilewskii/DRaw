@@ -21,8 +21,8 @@
   const PAGES = window.FW_PAGES || [];
   const $ = (s) => document.querySelector(s);
 
-  const galleryView = $('#gallery-view'), editorView = $('#editor-view');
-  const galleryEl = $('#gallery');
+  const galleryView = $('#gallery-view'), editorView = $('#editor-view'), photoView = $('#photo-view');
+  const galleryEl = $('#gallery'), myGalleryEl = $('#my-gallery');
   const wrap = $('#canvas-wrap'), stage = $('#stage');
   const colorCv = $('#color-layer'), lineCv = $('#line-layer');
   const cctx = colorCv.getContext('2d', { willReadFrequently: true });
@@ -50,29 +50,58 @@
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
 
+  /* ---------- власні розмальовки з фото ---------- */
+  function loadCustom() {
+    try { return JSON.parse(store.get('custom') || '[]'); } catch (e) { return []; }
+  }
+  function saveCustom(list) { return store.set('custom', JSON.stringify(list)); }
+  const lineSrc = (p) => (p.svg ? svgUrl(p.svg) : p.src);
+  const findPage = (id) => PAGES.find((p) => p.id === id) || loadCustom().find((p) => p.id === id);
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
   /* ---------- галерея ---------- */
+  function card(p, custom) {
+    const saved = store.get(p.id);
+    const a = document.createElement('a');
+    a.className = 'card';
+    a.href = '#/p/' + p.id;
+    a.innerHTML =
+      '<div class="thumb">' +
+      (saved ? `<img class="fill" alt="" src="${saved}">` : '') +
+      `<img class="lines" alt="Розмальовка «${esc(p.title)}»" loading="lazy" src="${lineSrc(p)}">` +
+      (saved ? '<span class="badge">Розпочато</span>' : '') +
+      '</div>' +
+      `<div class="card-body"><h3 class="card-title">${esc(p.title)}</h3><p class="card-sub">${esc(p.subtitle || '')}</p></div>` +
+      (custom ? '<button class="del" type="button" title="Видалити" aria-label="Видалити розмальовку">✕</button>' : '');
+    if (custom) {
+      a.querySelector('.del').addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (!confirm(`Видалити розмальовку «${p.title}»?`)) return;
+        saveCustom(loadCustom().filter((x) => x.id !== p.id));
+        store.del(p.id);
+        renderGallery();
+      });
+    }
+    return a;
+  }
+
   function renderGallery() {
+    myGalleryEl.innerHTML = '';
+    const add = document.createElement('a');
+    add.className = 'card add-card';
+    add.href = '#/new';
+    add.innerHTML = '<span class="plus">+</span><h3 class="card-title">Розмальовка з фото</h3><p class="card-sub">Завантажте своє фото — і отримайте контур для розфарбовування</p>';
+    myGalleryEl.appendChild(add);
+    loadCustom().forEach((p) => myGalleryEl.appendChild(card(p, true)));
     galleryEl.innerHTML = '';
-    PAGES.forEach((p) => {
-      const saved = store.get(p.id);
-      const a = document.createElement('a');
-      a.className = 'card';
-      a.href = '#/p/' + p.id;
-      a.innerHTML =
-        '<div class="thumb">' +
-        (saved ? `<img class="fill" alt="" src="${saved}">` : '') +
-        `<img class="lines" alt="Розмальовка «${p.title}»" loading="lazy" src="${svgUrl(p.svg)}">` +
-        (saved ? '<span class="badge">Розпочато</span>' : '') +
-        '</div>' +
-        `<div class="card-body"><h3 class="card-title">${p.title}</h3><p class="card-sub">${p.subtitle}</p></div>`;
-      galleryEl.appendChild(a);
-    });
+    PAGES.forEach((p) => galleryEl.appendChild(card(p, false)));
   }
 
   /* ---------- маршрутизація ---------- */
   function route() {
+    if (location.hash === '#/new') return showPhoto();
     const m = location.hash.match(/^#\/p\/([\w-]+)/);
-    const page = m && PAGES.find((p) => p.id === m[1]);
+    const page = m && findPage(m[1]);
     if (page) openPage(page);
     else showGallery();
   }
@@ -81,6 +110,7 @@
     flushSave();
     state.page = null;
     editorView.hidden = true;
+    photoView.hidden = true;
     galleryView.hidden = false;
     document.title = 'Четверте крило — розмальовки';
     renderGallery();
@@ -91,6 +121,7 @@
     flushSave();
     state.page = page;
     galleryView.hidden = true;
+    photoView.hidden = true;
     editorView.hidden = false;
     $('#page-title').textContent = page.title;
     document.title = page.title + ' — Четверте крило, розмальовка';
@@ -99,7 +130,7 @@
     updateHistoryButtons();
     setZoom(1);
 
-    const lines = await loadImg(svgUrl(page.svg));
+    const lines = await loadImg(lineSrc(page));
     if (state.page !== page) return;
     lctx.fillStyle = '#fff';
     lctx.fillRect(0, 0, W, H);
@@ -376,7 +407,7 @@
     w.document.write(
       `<!doctype html><html lang="uk"><head><meta charset="utf-8"><title>${state.page.title} — розмальовка</title>` +
       '<style>@page{size:A4;margin:10mm}html,body{margin:0}svg{display:block;width:100%;height:auto;max-height:277mm}</style>' +
-      `</head><body>${state.page.svg}<script>window.onload=function(){window.print()}<\/script></body></html>`
+      `</head><body>${state.page.svg || `<img src="${state.page.src}" style="display:block;width:100%">`}<script>window.onload=function(){window.print()}<\/script></body></html>`
     );
     w.document.close();
   });
@@ -394,6 +425,95 @@
     }
   });
   window.addEventListener('pagehide', flushSave);
+
+  /* ---------- розмальовка з фото ---------- */
+  const photo = { img: null, url: '', timer: 0, result: null, autoName: '' };
+  const resultCv = $('#photo-result');
+  resultCv.width = W; resultCv.height = H;
+  const opts = { colors: $('#opt-colors'), smooth: $('#opt-smooth'), detail: $('#opt-detail') };
+
+  function showPhoto() {
+    flushSave();
+    state.page = null;
+    galleryView.hidden = true;
+    editorView.hidden = true;
+    photoView.hidden = false;
+    document.title = 'Розмальовка з фото — Четверте крило';
+    window.scrollTo(0, 0);
+  }
+
+  function resetPhoto() {
+    if (photo.url) URL.revokeObjectURL(photo.url);
+    Object.assign(photo, { img: null, url: '', result: null, autoName: photo.autoName });
+    $('#dropzone').hidden = false;
+    $('#photo-result-wrap').hidden = true;
+    $('#photo-source-group').hidden = true;
+    $('#photo-create').disabled = true;
+    $('#photo-input').value = '';
+  }
+
+  async function usePhoto(file) {
+    if (!file || !file.type.startsWith('image/')) { alert('Це не схоже на зображення. Оберіть фото у форматі JPG, PNG чи WEBP.'); return; }
+    resetPhoto();
+    photo.url = URL.createObjectURL(file);
+    try { photo.img = await loadImg(photo.url); } catch (e) { alert('Не вдалося відкрити це зображення.'); resetPhoto(); return; }
+    $('#photo-source').src = photo.url;
+    $('#photo-source-group').hidden = false;
+    $('#dropzone').hidden = true;
+    $('#photo-result-wrap').hidden = false;
+    const base = file.name.replace(/\.[^.]+$/, '').slice(0, 40);
+    const nameEl = $('#photo-name');
+    if (!nameEl.value || nameEl.value === photo.autoName) nameEl.value = base;
+    photo.autoName = base;
+    processPhoto();
+  }
+
+  function processPhoto() {
+    if (!photo.img) return;
+    clearTimeout(photo.timer);
+    $('#photo-busy').hidden = false;
+    $('#photo-create').disabled = true;
+    // невелика пауза, щоб встиг з’явитися напис «Обробка…»
+    photo.timer = setTimeout(() => {
+      const o = { colors: +opts.colors.value, smooth: +opts.smooth.value, detail: +opts.detail.value, cover: $('#opt-cover').checked };
+      photo.result = window.FWPhoto.toLineArt(photo.img, o);
+      resultCv.getContext('2d').drawImage(photo.result, 0, 0);
+      $('#photo-busy').hidden = true;
+      $('#photo-create').disabled = false;
+    }, 60);
+  }
+
+  Object.entries(opts).forEach(([k, el]) => el.addEventListener('input', () => {
+    $('#v-' + k).textContent = el.value;
+    processPhoto();
+  }));
+  $('#opt-cover').addEventListener('change', processPhoto);
+  $('#photo-input').addEventListener('change', (e) => usePhoto(e.target.files[0]));
+  $('#photo-change').addEventListener('click', () => $('#photo-input').click());
+  const dz = $('#dropzone');
+  ['dragenter', 'dragover'].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((t) => dz.addEventListener(t, () => dz.classList.remove('over')));
+  dz.addEventListener('drop', (e) => { e.preventDefault(); usePhoto(e.dataTransfer.files[0]); });
+
+  $('#photo-create').addEventListener('click', () => {
+    if (!photo.result) return;
+    const page = {
+      id: 'u' + Date.now().toString(36),
+      title: $('#photo-name').value.trim() || 'Моя розмальовка',
+      subtitle: 'З мого фото',
+      src: photo.result.toDataURL('image/png'),
+    };
+    const list = loadCustom();
+    list.unshift(page);
+    if (!saveCustom(list)) {
+      alert('Не вистачає місця в сховищі браузера. Видаліть кілька власних розмальовок і спробуйте ще раз.');
+      return;
+    }
+    resetPhoto();
+    $('#photo-name').value = '';
+    photo.autoName = '';
+    location.hash = '#/p/' + page.id;
+  });
 
   setTool('fill');
   setColor(state.color);
