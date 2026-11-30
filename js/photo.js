@@ -397,6 +397,25 @@ window.FWPhoto = (function () {
     octx.strokeStyle = '#111';
     octx.lineWidth = 5;
     octx.strokeRect(FRAME, FRAME, W - FRAME * 2, H - FRAME * 2);
+
+    // 6. кольоровий зразок для режиму «За номерами»: середній колір кожної ділянки
+    let cnt = 0;
+    for (let i = 0; i < n; i++) if (lab[i] >= cnt) cnt = lab[i] + 1;
+    const sum = new Float64Array(cnt * 4);
+    for (let i = 0; i < n; i++) { const k = lab[i] * 4; sum[k] += R[i]; sum[k + 1] += G[i]; sum[k + 2] += B[i]; sum[k + 3]++; }
+    const refCv = document.createElement('canvas');
+    refCv.width = W; refCv.height = H;
+    const rctx = refCv.getContext('2d');
+    const rimg = rctx.createImageData(W, H), rd = rimg.data;
+    for (let i = 0, p = 0; i < N; i++, p += 4) {
+      const k = full[i] * 4, c = sum[k + 3] || 1;
+      rd[p] = sum[k] / c; rd[p + 1] = sum[k + 1] / c; rd[p + 2] = sum[k + 2] / c; rd[p + 3] = 255;
+    }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (x < FRAME || y < FRAME || x >= W - FRAME || y >= H - FRAME) { const p = (y * W + x) * 4; rd[p] = rd[p + 1] = rd[p + 2] = 255; }
+    }
+    rctx.putImageData(rimg, 0, 0);
+    outCv.ref = refCv;
     return outCv;
   }
 

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Manrope:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=5">
+  <link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
   <header class="site-header">
@@ -104,12 +104,25 @@
         <div class="canvas-wrap" id="canvas-wrap">
           <div class="stage" id="stage">
             <canvas id="color-layer"></canvas>
+            <canvas id="num-layer"></canvas>
             <canvas id="line-layer"></canvas>
             <div class="loading" id="loading">Завантаження…</div>
           </div>
         </div>
 
-        <aside class="panel">
+        <aside class="panel" id="editor-panel">
+          <div class="group">
+            <h3>Режим</h3>
+            <div class="seg" role="radiogroup" aria-label="Режим">
+              <button class="seg-btn active" data-mode="free" id="mode-free" role="radio" aria-checked="true">🎨 Вільний</button>
+              <button class="seg-btn" data-mode="numbers" id="mode-numbers" role="radio" aria-checked="false">🔢 За номерами</button>
+            </div>
+            <div class="pbn-info" id="pbn-info" hidden>
+              <div class="progress"><div id="pbn-bar"></div></div>
+              <div class="pbn-row"><span id="pbn-text"></span><button class="btn btn-small" id="pbn-hint" type="button">Де цей колір?</button></div>
+            </div>
+          </div>
+
           <div class="group">
             <h3>Інструмент</h3>
             <div class="tools" role="radiogroup" aria-label="Інструмент">
@@ -127,6 +140,7 @@
           <div class="group">
             <h3>Кольори <span class="current" id="current-swatch" title="Поточний колір"></span></h3>
             <div class="palette" id="palette"></div>
+            <div class="num-palette" id="pbn-palette"></div>
             <label class="custom-color">
               <input type="color" id="custom-color" value="#7b4fa0">
               <span>Свій колір</span>
@@ -152,12 +166,14 @@
     </section>
   </main>
 
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
   <footer class="site-footer">
     <p>Неофіційний фанатський проєкт. Усі малюнки — оригінальні, створені за мотивами книги Ребекки Яррос «Четверте крило». Сайт не пов’язаний з авторкою чи видавцями.</p>
   </footer>
 
-  <script src="js/pages.js?v=5"></script>
-  <script src="js/photo.js?v=5"></script>
-  <script src="js/app.js?v=5"></script>
+  <script src="js/pages.js?v=6"></script>
+  <script src="js/photo.js?v=6"></script>
+  <script src="js/app.js?v=6"></script>
 </body>
 </html>
