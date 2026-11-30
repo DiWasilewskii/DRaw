@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Manrope:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=9">
+  <link rel="stylesheet" href="css/style.css?v=10">
 </head>
 <body>
   <header class="site-header">
@@ -89,18 +89,27 @@
       </div>
     </section>
 
-    <!-- Редактор -->
-    <section id="editor-view" hidden>
-      <div class="editor-bar">
-        <a class="btn btn-ghost" href="#/">← Усі сторінки</a>
-        <h2 id="page-title">—</h2>
-        <div class="bar-actions">
-          <button class="btn" id="undo" title="Скасувати (Ctrl+Z)" disabled>↶ <span class="lbl">Скасувати</span></button>
-          <button class="btn" id="redo" title="Повторити (Ctrl+Y)" disabled>↷ <span class="lbl">Повторити</span></button>
+    <!-- Редактор: повноекранний застосунок -->
+    <section id="editor-view" class="ed" hidden>
+      <header class="ed-top">
+        <a class="icon-btn" href="#/" aria-label="До галереї" title="До галереї"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
+        <h2 id="page-title" class="ed-title">—</h2>
+        <div class="seg" role="radiogroup" aria-label="Режим розфарбовування">
+          <button class="seg-btn active" data-mode="free" id="mode-free" role="radio" aria-checked="true">Вільно</button>
+          <button class="seg-btn" data-mode="numbers" id="mode-numbers" role="radio" aria-checked="false">За номерами</button>
         </div>
-      </div>
+        <button class="icon-btn" id="fullscreen" aria-label="На весь екран" title="На весь екран"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+        <div class="menu-wrap">
+          <button class="icon-btn" id="menu-btn" aria-label="Ще дії" aria-haspopup="menu" aria-expanded="false" title="Ще"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/></svg></button>
+          <div class="menu" id="menu" role="menu" hidden>
+            <button role="menuitem" id="download"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Завантажити PNG</button>
+            <button role="menuitem" id="print"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Друкувати</button>
+            <button role="menuitem" class="danger" id="clear"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Очистити сторінку</button>
+          </div>
+        </div>
+      </header>
 
-      <div class="editor">
+      <div class="ed-main">
         <div class="canvas-wrap" id="canvas-wrap">
           <div class="stage" id="stage">
             <canvas id="color-layer"></canvas>
@@ -110,58 +119,42 @@
           </div>
         </div>
 
-        <aside class="panel" id="editor-panel">
-          <div class="group">
-            <h3>Режим</h3>
-            <div class="seg" role="radiogroup" aria-label="Режим">
-              <button class="seg-btn active" data-mode="free" id="mode-free" role="radio" aria-checked="true">🎨 Вільний</button>
-              <button class="seg-btn" data-mode="numbers" id="mode-numbers" role="radio" aria-checked="false">🔢 За номерами</button>
-            </div>
-            <div class="pbn-info" id="pbn-info" hidden>
-              <div class="progress"><div id="pbn-bar"></div></div>
-              <div class="pbn-row"><span id="pbn-text"></span><button class="btn btn-small" id="pbn-hint" type="button">Де цей колір?</button></div>
-            </div>
-          </div>
+        <nav class="rail" role="toolbar" aria-label="Інструменти" aria-orientation="vertical">
+          <button class="tool active" data-tool="fill" aria-pressed="true" title="Заливка (F)" aria-label="Заливка"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/></svg></button>
+          <button class="tool" data-tool="brush" aria-pressed="false" title="Пензель (B)" aria-label="Пензель"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg></button>
+          <button class="tool" data-tool="eraser" aria-pressed="false" title="Гумка (E)" aria-label="Гумка"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg></button>
+          <button class="tool" data-tool="pan" aria-pressed="false" title="Рука — пересувати (H)" aria-label="Рука"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
+          <span class="rail-sep" aria-hidden="true"></span>
+          <button class="tool-act" id="undo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+          <button class="tool-act" id="redo" title="Повторити (Ctrl+Y)" aria-label="Повторити" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+        </nav>
 
-          <div class="group">
-            <h3>Інструмент</h3>
-            <div class="tools" role="radiogroup" aria-label="Інструмент">
-              <button class="tool active" data-tool="fill" role="radio" aria-checked="true" title="Заливка (F)">🪣<span>Заливка</span></button>
-              <button class="tool" data-tool="brush" role="radio" aria-checked="false" title="Пензель (B)">🖌️<span>Пензель</span></button>
-              <button class="tool" data-tool="eraser" role="radio" aria-checked="false" title="Гумка (E)">🧽<span>Гумка</span></button>
-              <button class="tool" data-tool="pan" role="radio" aria-checked="false" title="Рука — пересувати (H)">✋<span>Рука</span></button>
-            </div>
-            <label class="size" id="size-row">
-              <span>Розмір пензля</span>
-              <input type="range" id="size" min="4" max="80" value="20">
-            </label>
-          </div>
+        <div class="size-pop" id="size-row" hidden>
+          <span class="size-dot" id="size-dot"></span>
+          <input type="range" id="size" min="4" max="80" value="20" aria-label="Розмір пензля">
+        </div>
 
-          <div class="group">
-            <h3>Кольори <span class="current" id="current-swatch" title="Поточний колір"></span></h3>
-            <div class="palette" id="palette"></div>
-            <div class="num-palette" id="pbn-palette"></div>
-            <label class="custom-color">
-              <input type="color" id="custom-color" value="#7b4fa0">
-              <span>Свій колір</span>
-            </label>
-          </div>
+        <div class="pbn-pill" id="pbn-info" hidden>
+          <div class="pbn-meta"><span id="pbn-text"></span><div class="progress"><div id="pbn-bar"></div></div></div>
+          <button class="pill-btn" id="pbn-hint" type="button" title="Показати ділянки вибраного кольору"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg><span>Де?</span></button>
+        </div>
 
-          <div class="group">
-            <h3>Масштаб</h3>
-            <div class="zoom">
-              <button class="btn" id="zoom-out" title="Зменшити">−</button>
-              <span id="zoom-val">100%</span>
-              <button class="btn" id="zoom-in" title="Збільшити">+</button>
-            </div>
-          </div>
+        <div class="zoom-ctl" role="group" aria-label="Масштаб">
+          <button class="fab" id="zoom-in" aria-label="Збільшити" title="Збільшити (+)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="fab fab-label" id="zoom-val" aria-label="Вписати в екран" title="Вписати в екран (0)">100%</button>
+          <button class="fab" id="zoom-out" aria-label="Зменшити" title="Зменшити (−)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        </div>
 
-          <div class="group actions">
-            <button class="btn btn-primary" id="download">⬇ Завантажити PNG</button>
-            <button class="btn" id="print">🖨 Друкувати контур</button>
-            <button class="btn btn-danger" id="clear">Очистити сторінку</button>
-          </div>
-        </aside>
+        <button class="fab exit-immersive" id="exit-immersive" aria-label="Вийти з повноекранного режиму" title="Вийти з повного екрана"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 10 7-7M20 10h-6V4M3 21l7-7M4 14h6v6"/></svg></button>
+      </div>
+
+      <div class="ed-bottom">
+        <span class="current" id="current-swatch" title="Поточний колір"></span>
+        <div class="palette" id="palette"></div>
+        <div class="num-palette" id="pbn-palette"></div>
+        <label class="custom-color" title="Свій колір">
+          <input type="color" id="custom-color" value="#7b4fa0" aria-label="Свій колір">
+        </label>
       </div>
     </section>
   </main>
@@ -172,8 +165,8 @@
     <p>Неофіційний фанатський проєкт. Усі малюнки — оригінальні, створені за мотивами книги Ребекки Яррос «Четверте крило». Сайт не пов’язаний з авторкою чи видавцями.</p>
   </footer>
 
-  <script src="js/pages.js?v=9"></script>
-  <script src="js/photo.js?v=9"></script>
-  <script src="js/app.js?v=9"></script>
+  <script src="js/pages.js?v=10"></script>
+  <script src="js/photo.js?v=10"></script>
+  <script src="js/app.js?v=10"></script>
 </body>
 </html>

@@ -111,8 +111,14 @@
     else showGallery();
   }
 
+  function leaveEditor() {
+    document.body.classList.remove('editing');
+    if (isFS()) toggleFullscreen(false);
+  }
+
   function showGallery() {
     flushSave();
+    leaveEditor();
     state.page = null;
     editorView.hidden = true;
     photoView.hidden = true;
@@ -128,6 +134,8 @@
     galleryView.hidden = true;
     photoView.hidden = true;
     editorView.hidden = false;
+    document.body.classList.add('editing');
+    setMenu(false);
     $('#page-title').textContent = page.title;
     document.title = page.title + ' — Четверте крило, розмальовка';
     $('#loading').hidden = false;
@@ -351,7 +359,7 @@
       pal = pal.map((p) => p.c);
     } else {
       // фото: k-means за кольорами ділянок, зважений площею
-      const K = Math.min(12, numbered.length);
+      const K = Math.min(page.colors || 12, numbered.length);
       const cent = [numbered.reduce((a, b) => (b.size > a.size ? b : a)).color.slice()];
       while (cent.length < K) {
         let far = null, fd = -1;
@@ -384,15 +392,15 @@
     return Math.abs(d[o] - c[0]) < 8 && Math.abs(d[o + 1] - c[1]) < 8 && Math.abs(d[o + 2] - c[2]) < 8;
   }
 
-  // автоматично зафарбовуємо крихітні ділянки (разом зі смужкою під лініями)
-  function autoFill() {
+  // крихітні ділянки зафарбовуються самі — лише для кольорів, які вже завершено
+  function autoFill(only) {
     const { lab, regions, pal } = state.pbn;
     const img = cctx.getImageData(0, 0, W, H), d = img.data;
     const wall = state.wall;
     let any = false;
     for (let i = 0; i < W * H; i++) {
       const r = lab[i] >= 0 ? regions[lab[i]] : null;
-      if (!r || !r.auto || r.ci < 0) continue;
+      if (!r || !r.auto || r.ci < 0 || !only || !only.has(r.ci)) continue;
       const o = i * 4;
       if (d[o] < 250 || d[o + 1] < 250 || d[o + 2] < 250) continue;   // уже розфарбовано
       const c = pal[r.ci];
@@ -412,10 +420,11 @@
     nctx.textAlign = 'center';
     nctx.textBaseline = 'middle';
     let done = 0, total = 0;
-    const left = new Array(pal.length).fill(0);
+    const left = new Array(pal.length).fill(0), has = new Array(pal.length).fill(0);
     for (const r of regions) {
       if (r.ci < 0 || r.auto) continue;
       total++;
+      has[r.ci]++;
       if (regionDone(r, d)) { done++; continue; }
       left[r.ci]++;
       const sel = r.ci === state.num;
@@ -427,6 +436,9 @@
     $('#pbn-bar').style.width = total ? (done / total) * 100 + '%' : '0';
     $('#pbn-text').textContent = `Зафарбовано ${done} з ${total}`;
     document.querySelectorAll('.num-swatch').forEach((b) => b.classList.toggle('complete', !left[+b.dataset.ci]));
+    const finished = new Set();
+    left.forEach((n, ci) => { if (!n && (has[ci] || total === done)) finished.add(ci); });
+    if (finished.size && !state.autoBusy) { state.autoBusy = true; autoFill(finished); state.autoBusy = false; }
     if (total && done === total && !state.doneShown) { state.doneShown = true; toast('Готово! Малюнок завершено 🎉', 4000); }
   }
 
@@ -466,7 +478,6 @@
     $('#loading').hidden = true;
     $('#loading').textContent = 'Завантаження…';
     applyMode('numbers');
-    autoFill();
     renderNumberPalette();
     selectNumber(Math.min(state.num, state.pbn.pal.length - 1));
   }
@@ -474,7 +485,7 @@
   function applyMode(m, silent) {
     state.mode = m;
     if (!silent) store.set('mode', m);
-    $('#editor-panel').classList.toggle('numbers', m === 'numbers');
+    editorView.classList.toggle('numbers', m === 'numbers');
     document.querySelectorAll('.seg-btn').forEach((b) => {
       const on = b.dataset.mode === m;
       b.classList.toggle('active', on);
@@ -546,73 +557,190 @@
     return { x: ((e.clientX - r.left) * W) / r.width, y: ((e.clientY - r.top) * H) / r.height };
   }
 
+  /* ---------- дотики й жести ----------
+   * Один палець / миша: тап — дія інструмента, рух із заливкою — пересування.
+   * Два пальці: зум щипком і пересування. Колесо з Ctrl (або щипок тачпада) — зум.
+   */
+  const ptrs = new Map();
+  let act = null;            // поточна дія: { type: 'tap'|'stroke'|'pan'|'pinch', ... }
+  const TAP_SLOP = 10;
+
+  function doFillAt(p) {
+    const x = Math.floor(p.x), y = Math.floor(p.y);
+    if (state.mode === 'numbers' && state.pbn) {
+      const r = numberAt(x, y);
+      if (!r || r.ci < 0) return;
+      if (r.ci !== state.num) { toast(`Це ділянка № ${r.ci + 1}`); return; }
+      floodFill(x, y, state.pbn.hex[r.ci]);
+      refreshNumbers();
+      return;
+    }
+    floodFill(x, y, state.color);
+  }
+
+  function cancelStroke() {
+    if (act && act.type === 'stroke' && state.drawing) {
+      // другий палець прийшов під час мазка — це жест, мазок скасовуємо
+      cctx.putImageData(state.undo.pop(), 0, 0);
+      updateHistoryButtons();
+    }
+    state.drawing = false; state.last = null;
+  }
+
+  function startPan(x, y) {
+    act = { type: 'pan', x, y, sl: wrap.scrollLeft, st: wrap.scrollTop };
+    stage.classList.add('panning');
+  }
+
+  function pinchInfo() {
+    const [a, b] = [...ptrs.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  }
+
   lineCv.addEventListener('pointerdown', (e) => {
     if (!state.page || !state.wall) return;
-    if (e.button !== undefined && e.button !== 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
     e.preventDefault();
-    const p = toCanvas(e);
-    if (state.tool === 'fill') {
-      const x = Math.floor(p.x), y = Math.floor(p.y);
-      if (state.mode === 'numbers' && state.pbn) {
-        const r = numberAt(x, y);
-        if (!r || r.ci < 0) return;
-        if (r.ci !== state.num) { toast(`Це ділянка № ${r.ci + 1}`); return; }
-        floodFill(x, y, state.pbn.hex[r.ci]);
-        refreshNumbers();
-        return;
-      }
-      floodFill(x, y, state.color);
-      return;
-    }
     lineCv.setPointerCapture(e.pointerId);
-    if (state.tool === 'pan') {
-      state.pan = { x: e.clientX, y: e.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop };
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 2) {
+      cancelStroke();
+      const i = pinchInfo();
+      act = { type: 'pinch', d0: i.d, z0: state.zoom, mx: i.mx, my: i.my };
       return;
     }
+    if (ptrs.size > 2) return;
+    if (state.tool === 'pan' || e.button === 1 || spaceDown) { startPan(e.clientX, e.clientY); return; }
+    const p = toCanvas(e);
+    if (state.tool === 'fill') { act = { type: 'tap', x: e.clientX, y: e.clientY, p }; return; }
+    act = { type: 'stroke' };
     snapshot();
     state.drawing = true;
     state.last = p;
     strokeTo(p);
   });
+
   lineCv.addEventListener('pointermove', (e) => {
-    if (state.pan) {
-      wrap.scrollLeft = state.pan.sl - (e.clientX - state.pan.x);
-      wrap.scrollTop = state.pan.st - (e.clientY - state.pan.y);
-      return;
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!act) return;
+    if (act.type === 'pinch' && ptrs.size >= 2) {
+      const i = pinchInfo();
+      setZoomAt(act.z0 * (i.d / act.d0), i.mx, i.my);
+      wrap.scrollLeft -= i.mx - act.mx;
+      wrap.scrollTop -= i.my - act.my;
+      act.mx = i.mx; act.my = i.my;
+    } else if (act.type === 'tap') {
+      if (Math.hypot(e.clientX - act.x, e.clientY - act.y) > TAP_SLOP) startPan(act.x, act.y);
+    } else if (act.type === 'pan') {
+      wrap.scrollLeft = act.sl - (e.clientX - act.x);
+      wrap.scrollTop = act.st - (e.clientY - act.y);
+    } else if (act.type === 'stroke' && state.drawing) {
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      for (const ev of evs) strokeTo(toCanvas(ev));
     }
-    if (!state.drawing) return;
-    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-    for (const ev of evs) strokeTo(toCanvas(ev));
   });
-  const endStroke = () => {
-    if (state.drawing) scheduleSave();
-    state.drawing = false; state.pan = null; state.last = null;
-  };
-  lineCv.addEventListener('pointerup', endStroke);
-  lineCv.addEventListener('pointercancel', endStroke);
+
+  function endPointer(e) {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (act && act.type === 'tap' && e.type === 'pointerup') doFillAt(act.p);
+    if (act && act.type === 'stroke' && state.drawing) scheduleSave();
+    if (ptrs.size === 0 || (act && act.type !== 'pinch')) {
+      state.drawing = false; state.last = null;
+      stage.classList.remove('panning');
+      act = ptrs.size ? { type: 'idle' } : null;
+    } else if (act && act.type === 'pinch' && ptrs.size === 1) {
+      act = { type: 'idle' };                       // після щипка лишився один палець — нічого не робимо
+    }
+  }
+  lineCv.addEventListener('pointerup', endPointer);
+  lineCv.addEventListener('pointercancel', endPointer);
+
+  // Ctrl + колесо / щипок тачпада — зум навколо курсора
+  wrap.addEventListener('wheel', (e) => {
+    if (!state.page || !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    setZoomAt(state.zoom * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+  }, { passive: false });
+
+  let spaceDown = false;   // утримання пробілу — тимчасова «рука» (як у графічних редакторах)
+  document.addEventListener('keyup', (e) => { if (e.code === 'Space') spaceDown = false; });
 
   /* ---------- масштаб ---------- */
+  const ZMAX = 8;
   function fitWidth() {
-    const narrow = window.matchMedia('(max-width: 880px)').matches;
-    const ww = wrap.clientWidth - (narrow ? 16 : 24);
-    if (narrow) return ww;
-    return Math.max(200, Math.min(ww, (wrap.clientHeight - 24) * (W / H)));
+    const cs = getComputedStyle(wrap);
+    const w = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = wrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    return Math.max(120, Math.min(w, h * (W / H)));
   }
-  function setZoom(z) {
-    const cx = wrap.scrollLeft + wrap.clientWidth / 2, cy = wrap.scrollTop + wrap.clientHeight / 2;
-    const old = stage.offsetWidth || 1;
-    state.zoom = Math.min(5, Math.max(1, z));
-    stage.style.width = Math.round(fitWidth() * state.zoom) + 'px';
-    const k = stage.offsetWidth / old;
-    wrap.scrollLeft = cx * k - wrap.clientWidth / 2;
-    wrap.scrollTop = cy * k - wrap.clientHeight / 2;
+  function updateZoomUI() {
     $('#zoom-val').textContent = Math.round(state.zoom * 100) + '%';
     $('#zoom-out').disabled = state.zoom <= 1;
-    $('#zoom-in').disabled = state.zoom >= 5;
+    $('#zoom-in').disabled = state.zoom >= ZMAX;
+  }
+  // змінює масштаб так, щоб точка під (cx, cy) лишилася на місці
+  function setZoomAt(z, cx, cy) {
+    z = Math.min(ZMAX, Math.max(1, z));
+    const r0 = stage.getBoundingClientRect();
+    const fx = (cx - r0.left) / r0.width, fy = (cy - r0.top) / r0.height;
+    state.zoom = z;
+    stage.style.width = Math.round(fitWidth() * z) + 'px';
+    const r1 = stage.getBoundingClientRect();
+    wrap.scrollLeft += r1.left + fx * r1.width - cx;
+    wrap.scrollTop += r1.top + fy * r1.height - cy;
+    updateZoomUI();
+  }
+  function setZoom(z) {
+    const r = wrap.getBoundingClientRect();
+    setZoomAt(z, r.left + r.width / 2, r.top + r.height / 2);
   }
   $('#zoom-in').addEventListener('click', () => setZoom(state.zoom * 1.5));
   $('#zoom-out').addEventListener('click', () => setZoom(state.zoom / 1.5));
+  $('#zoom-val').addEventListener('click', () => setZoom(1));
   window.addEventListener('resize', () => { if (state.page) setZoom(state.zoom); });
+
+  /* ---------- повний екран ---------- */
+  const canFS = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+  const isFS = () => !!(document.fullscreenElement || document.webkitFullscreenElement) || editorView.classList.contains('immersive');
+  function setFSIcon() {
+    const on = isFS();
+    $('#fullscreen').setAttribute('aria-label', on ? 'Вийти з повного екрана' : 'На весь екран');
+    $('#fullscreen').innerHTML = on
+      ? '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 10 7-7M20 10h-6V4M3 21l7-7M4 14h6v6"/></svg>'
+      : '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+  }
+  async function toggleFullscreen(force) {
+    const want = force === undefined ? !isFS() : force;
+    if (want) {
+      if (canFS) {
+        try { await (editorView.requestFullscreen || editorView.webkitRequestFullscreen).call(editorView); }
+        catch (err) { editorView.classList.add('immersive'); }
+      } else editorView.classList.add('immersive');   // iPhone: ховаємо верхню панель
+    } else {
+      editorView.classList.remove('immersive');
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        try { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (err) { /* ignore */ }
+      }
+    }
+    setFSIcon();
+    requestAnimationFrame(() => setZoom(state.zoom));
+  }
+  $('#fullscreen').addEventListener('click', () => toggleFullscreen());
+  $('#exit-immersive').addEventListener('click', () => toggleFullscreen(false));
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, () => { setFSIcon(); setZoom(state.zoom); }));
+
+  /* ---------- меню «Ще» ---------- */
+  const menu = $('#menu'), menuBtn = $('#menu-btn');
+  function setMenu(open) {
+    menu.hidden = !open;
+    menuBtn.setAttribute('aria-expanded', open);
+    if (open) menu.querySelector('button').focus();
+  }
+  menuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(menu.hidden); });
+  document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) setMenu(false); });
+  menu.addEventListener('click', () => setMenu(false));
 
   /* ---------- панель ---------- */
   function setTool(t) {
@@ -621,12 +749,18 @@
     document.querySelectorAll('.tool').forEach((b) => {
       const on = b.dataset.tool === t;
       b.classList.toggle('active', on);
-      b.setAttribute('aria-checked', on);
+      b.setAttribute('aria-pressed', on);
     });
     $('#size-row').hidden = !(t === 'brush' || t === 'eraser');
+    updateSizeDot();
+  }
+  function updateSizeDot() {
+    const dot = $('#size-dot');
+    dot.style.setProperty('--d', Math.max(4, state.size * 0.35) + 'px');
+    dot.style.setProperty('--c', state.tool === 'eraser' ? '#fff' : state.color);
   }
   document.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
-  $('#size').addEventListener('input', (e) => (state.size = +e.target.value));
+  $('#size').addEventListener('input', (e) => { state.size = +e.target.value; updateSizeDot(); });
 
   const paletteEl = $('#palette');
   function setColor(c) {
@@ -634,6 +768,7 @@
     $('#current-swatch').style.background = c;
     paletteEl.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('active', s.dataset.color === c));
     if (state.tool === 'eraser' || state.tool === 'pan') setTool('fill');
+    updateSizeDot();
   }
   PALETTE.forEach(([c, name]) => {
     const b = document.createElement('button');
@@ -658,7 +793,7 @@
     clearTimeout(state.saveTimer); state.saveTimer = 0;
     store.del(saveKey(state.page));
     state.doneShown = false;
-    if (state.mode === 'numbers' && state.pbn) { autoFill(); refreshNumbers(); }
+    if (state.mode === 'numbers' && state.pbn) refreshNumbers();
   });
 
   document.querySelectorAll('.seg-btn').forEach((b) => b.addEventListener('click', () => {
@@ -728,6 +863,9 @@
       if (map[k]) setTool(map[k]);
       if (k === '+' || k === '=') setZoom(state.zoom * 1.5);
       if (k === '-') setZoom(state.zoom / 1.5);
+      if (k === '0') setZoom(1);
+      if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
+      if (k === 'escape') { if (!menu.hidden) setMenu(false); else if (editorView.classList.contains('immersive')) toggleFullscreen(false); }
     }
   });
   window.addEventListener('pagehide', flushSave);
@@ -740,6 +878,7 @@
 
   function showPhoto() {
     flushSave();
+    leaveEditor();
     state.page = null;
     galleryView.hidden = true;
     editorView.hidden = true;
