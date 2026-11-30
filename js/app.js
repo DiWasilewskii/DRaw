@@ -55,13 +55,15 @@
     try { return JSON.parse(store.get('custom') || '[]'); } catch (e) { return []; }
   }
   function saveCustom(list) { return store.set('custom', JSON.stringify(list)); }
+  // ключ збереження прогресу; v — версія малюнка (нова версія → чистий аркуш)
+  const saveKey = (p) => (p.v ? p.id + '@' + p.v : p.id);
   const lineSrc = (p) => (p.svg ? svgUrl(p.svg) : p.src);
   const findPage = (id) => PAGES.find((p) => p.id === id) || loadCustom().find((p) => p.id === id);
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   /* ---------- галерея ---------- */
   function card(p, custom) {
-    const saved = store.get(p.id);
+    const saved = store.get(saveKey(p));
     const a = document.createElement('a');
     a.className = 'card';
     a.href = '#/p/' + p.id;
@@ -78,7 +80,7 @@
         e.preventDefault(); e.stopPropagation();
         if (!confirm(`Видалити розмальовку «${p.title}»?`)) return;
         saveCustom(loadCustom().filter((x) => x.id !== p.id));
-        store.del(p.id);
+        store.del(saveKey(p));
         renderGallery();
       });
     }
@@ -140,7 +142,7 @@
     cctx.globalCompositeOperation = 'source-over';
     cctx.fillStyle = '#fff';
     cctx.fillRect(0, 0, W, H);
-    const saved = store.get(page.id);
+    const saved = store.get(saveKey(page));
     if (saved) {
       try {
         const img = await loadImg(saved);
@@ -193,7 +195,7 @@
   function save() {
     state.saveTimer = 0;
     if (!state.page) return;
-    store.set(state.page.id, colorCv.toDataURL('image/png'));
+    store.set(saveKey(state.page), colorCv.toDataURL('image/png'));
   }
   function flushSave() {
     if (state.saveTimer) { clearTimeout(state.saveTimer); save(); }
@@ -380,7 +382,7 @@
     cctx.fillStyle = '#fff';
     cctx.fillRect(0, 0, W, H);
     clearTimeout(state.saveTimer); state.saveTimer = 0;
-    store.del(state.page.id);
+    store.del(saveKey(state.page));
   });
 
   $('#download').addEventListener('click', () => {

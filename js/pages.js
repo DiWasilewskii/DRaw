@@ -2,115 +2,340 @@
  * Усі малюнки — оригінальні, намальовані кодом (SVG) за мотивами книги.
  * Формат сторінки: 800 x 1000. Замкнені фігури мають білу заливку, щоб
  * перекривати те, що позаду, — так розфарбовування заливкою працює коректно.
+ * Текстури (луска, цегла, тріщини, хвилі) обрізаються clipPath'ами по фігурах.
  */
 (function () {
-  const r1 = (n) => Math.round(n * 10) / 10;
+  'use strict';
+  const f = (n) => Math.round(n * 10) / 10;
+  const fp = (p) => f(p[0]) + ',' + f(p[1]);
   const rad = (d) => (d * Math.PI) / 180;
+  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
-  function wrap(inner, defs = '') {
+  // детермінований генератор випадкових чисел — малюнки однакові щоразу
+  let seedState = 1;
+  function seed(s) { seedState = s; }
+  function rand() {
+    seedState |= 0; seedState = (seedState + 0x6d2b79f5) | 0;
+    let t = Math.imul(seedState ^ (seedState >>> 15), 1 | seedState);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  const rr = (a, b) => a + (b - a) * rand();
+
+  /* ---------- сторінка ---------- */
+  function Page(s) { this.defs = ''; this.n = 0; seed(s); }
+  Page.prototype.clip = function (d, inner, evenodd) {
+    const id = 'c' + ++this.n;
+    this.defs += `<clipPath id="${id}"><path d="${d}"${evenodd ? ' clip-rule="evenodd"' : ''}/></clipPath>`;
+    return `<g clip-path="url(#${id})">${inner}</g>`;
+  };
+  Page.prototype.svg = function (inner) {
     return (
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" width="800" height="1000">' +
-      `<defs>${defs}</defs>` +
+      `<defs>${this.defs}</defs>` +
       '<rect width="800" height="1000" fill="#fff"/>' +
       '<g fill="#fff" stroke="#111" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">' +
-      '<rect x="20" y="20" width="760" height="960"/>' +
-      inner +
-      '</g></svg>'
+      '<rect x="20" y="20" width="760" height="960"/>' + inner + '</g></svg>'
     );
-  }
+  };
 
   const line = (d) => `<path d="${d}" fill="none"/>`;
   const shape = (d) => `<path d="${d}"/>`;
-  const circle = (x, y, r, extra = '') => `<circle cx="${r1(x)}" cy="${r1(y)}" r="${r1(r)}" ${extra}/>`;
+  const thin = (s, wdt = 2.5) => `<g stroke-width="${wdt}">${s}</g>`;
+  const circleD = (cx, cy, r) => `M${f(cx - r)},${f(cy)} a${f(r)},${f(r)} 0 1,0 ${f(2 * r)},0 a${f(r)},${f(r)} 0 1,0 ${f(-2 * r)},0 Z`;
+  const circle = (cx, cy, r, extra = '') => `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" ${extra}/>`;
   const pt = (cx, cy, r, deg) => [cx + r * Math.cos(rad(deg)), cy + r * Math.sin(rad(deg))];
 
-  function star4(x, y, r) {
-    return shape(
-      `M${x},${y - r} Q${x},${y} ${x + r},${y} Q${x},${y} ${x},${y + r} Q${x},${y} ${x - r},${y} Q${x},${y} ${x},${y - r} Z`
-    );
-  }
-
-  function cloud(x, y, w) {
-    const h = w * 0.18;
-    const p = (a, b) => `${r1(a)},${r1(b)}`;
-    return shape(
-      `M${p(x, y)} C${p(x - h, y)} ${p(x - h, y - h * 2)} ${p(x + h * 0.5, y - h * 1.7)} ` +
-        `C${p(x + h * 0.8, y - h * 3.6)} ${p(x + w * 0.45, y - h * 3.8)} ${p(x + w * 0.5, y - h * 2.2)} ` +
-        `C${p(x + w * 0.62, y - h * 3.2)} ${p(x + w * 0.95, y - h * 2.8)} ${p(x + w * 0.85, y - h * 1.3)} ` +
-        `C${p(x + w + h * 0.7, y - h * 1.3)} ${p(x + w + h * 0.7, y)} ${p(x + w, y)} Z`
-    );
-  }
-
-  // Листок / перо. Кут 0 — вгору, за годинниковою стрілкою.
-  function leaf(x, y, ang, len, w, rib = 'full') {
-    const L = len;
-    let s = `<g transform="translate(${r1(x)},${r1(y)}) rotate(${r1(ang)})">`;
-    s += `<path d="M0,0 C${w},${r1(-L * 0.3)} ${w},${r1(-L * 0.7)} 0,${-L} C${-w},${r1(-L * 0.7)} ${-w},${r1(-L * 0.3)} 0,0 Z"/>`;
-    if (rib === 'full') s += line(`M0,0 L0,${-L}`);
-    else if (rib) s += line(`M0,${r1(-L * 0.08)} L0,${r1(-L * 0.8)}`);
-    return s + '</g>';
-  }
-
-  function flower(x, y, r, n = 6) {
-    let s = '';
-    for (let i = 0; i < n; i++) {
-      s += `<ellipse cx="${x}" cy="${r1(y - r)}" rx="${r1(r * 0.45)}" ry="${r1(r * 0.75)}" transform="rotate(${r1((i * 360) / n)} ${x} ${y})"/>`;
+  /* ---------- криві ---------- */
+  // Catmull-Rom → кубічні Безьє через усі точки
+  function smooth(pts, closed = true, k = 1) {
+    const n = pts.length;
+    const get = (i) => (closed ? pts[(i + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]);
+    let d = 'M' + fp(pts[0]);
+    const segs = closed ? n : n - 1;
+    for (let i = 0; i < segs; i++) {
+      const p0 = get(i - 1), p1 = get(i), p2 = get(i + 1), p3 = get(i + 2);
+      const c1 = [p1[0] + ((p2[0] - p0[0]) / 6) * k, p1[1] + ((p2[1] - p0[1]) / 6) * k];
+      const c2 = [p2[0] - ((p3[0] - p1[0]) / 6) * k, p2[1] - ((p3[1] - p1[1]) / 6) * k];
+      d += ` C${fp(c1)} ${fp(c2)} ${fp(p2)}`;
     }
-    return s + circle(x, y, r * 0.42);
+    return d + (closed ? ' Z' : '');
+  }
+  const poly = (pts, closed = true) => 'M' + pts.map(fp).join(' L') + (closed ? ' Z' : '');
+
+  function noisyCircle(cx, cy, r, amp = 0.12, n = 10) {
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, rr2 = r * (1 + rr(-amp, amp));
+      pts.push([cx + rr2 * Math.cos(a), cy + rr2 * Math.sin(a)]);
+    }
+    return smooth(pts);
+  }
+
+  // Стрічка вздовж осьової лінії (хвіст, шия) — замкнений контур
+  function ribbon(center, widths) {
+    const L = [], R = [];
+    for (let i = 0; i < center.length; i++) {
+      const a = center[Math.max(0, i - 1)], b = center[Math.min(center.length - 1, i + 1)];
+      let dx = b[0] - a[0], dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+      const w = widths[i];
+      L.push([center[i][0] - dy * w, center[i][1] + dx * w]);
+      R.push([center[i][0] + dy * w, center[i][1] - dx * w]);
+    }
+    return smooth(L.concat(R.reverse()));
+  }
+
+  function spiralD(cx, cy, r, turns = 1.6, start = 0, dir = 1) {
+    const pts = [];
+    const N = Math.ceil(turns * 14);
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, a = rad(start) + dir * t * turns * Math.PI * 2, rr2 = r * (1 - t * 0.82);
+      pts.push([cx + rr2 * Math.cos(a), cy + rr2 * Math.sin(a)]);
+    }
+    return smooth(pts, false);
+  }
+
+  /* ---------- текстури (лише лінії; обрізаються clipPath'ом) ---------- */
+  function scalesD(x0, y0, x1, y1, r) {
+    let d = '';
+    const rowH = r * 0.8;
+    for (let y = y0, row = 0; y <= y1 + r; y += rowH, row++) {
+      for (let x = x0 - 2 * r + (row % 2 ? r : 0); x <= x1 + 2 * r; x += 2 * r) {
+        d += `M${f(x - r)},${f(y)} A${f(r)},${f(r)} 0 0 0 ${f(x + r)},${f(y)} `;
+      }
+    }
+    return d;
+  }
+  function bricksD(x0, y0, x1, y1, bw, bh) {
+    let d = '';
+    for (let y = y0, row = 0; y <= y1; y += bh, row++) {
+      d += `M${f(x0)},${f(y)} L${f(x1)},${f(y)} `;
+      for (let x = x0 + (row % 2 ? bw / 2 : 0); x <= x1; x += bw) d += `M${f(x)},${f(y)} L${f(x)},${f(y + bh)} `;
+    }
+    return d;
+  }
+  function wavesD(x0, y0, x1, y1, step, amp, wl) {
+    let d = '';
+    for (let y = y0, row = 0; y <= y1 + amp; y += step, row++) {
+      const sh = row % 2 ? wl / 2 : 0;
+      d += `M${f(x0 - wl + sh)},${f(y)} `;
+      for (let x = x0 - wl + sh, k = 0; x <= x1 + wl; x += wl / 2, k++) d += `Q${f(x + wl / 4)},${f(y + (k % 2 ? amp : -amp))} ${f(x + wl / 2)},${f(y)} `;
+    }
+    return d;
+  }
+  // нерегулярна сітка — камінь, бруківка, вітражні шибки
+  function crackD(x0, y0, x1, y1, cell, jit = 0.35, skip = 0.25) {
+    const nx = Math.ceil((x1 - x0) / cell) + 2, ny = Math.ceil((y1 - y0) / cell) + 2;
+    const P = [];
+    for (let j = 0; j < ny; j++) {
+      P.push([]);
+      for (let i = 0; i < nx; i++) P[j].push([x0 - cell / 2 + i * cell + rr(-jit, jit) * cell, y0 - cell / 2 + j * cell + rr(-jit, jit) * cell]);
+    }
+    let d = '';
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      if (i < nx - 1 && rand() > skip * 0.5) d += `M${fp(P[j][i])} L${fp(P[j][i + 1])} `;
+      if (j < ny - 1 && rand() > skip) d += `M${fp(P[j][i])} L${fp(P[j + 1][i])} `;
+    }
+    return d;
+  }
+  function strataD(x0, y0, x1, y1, step, wob = 8) {
+    let d = '';
+    for (let y = y0; y <= y1; y += step * rr(0.7, 1.3)) {
+      const pts = [];
+      for (let x = x0; x <= x1 + 40; x += 40) pts.push([x, y + rr(-wob, wob)]);
+      d += smooth(pts, false) + ' ';
+    }
+    return d;
+  }
+
+  /* ---------- елементи ---------- */
+  function star4(x, y, r) {
+    return shape(`M${x},${y - r} Q${x},${y} ${x + r},${y} Q${x},${y} ${x},${y + r} Q${x},${y} ${x - r},${y} Q${x},${y} ${x},${y - r} Z`);
+  }
+  function stars(list) {
+    return list.map(([x, y, r]) => (r > 6 ? star4(x, y, r) : circle(x, y, r))).join('');
+  }
+
+  // кучеряві хмари з завитками
+  function cloud(x, y, w, h = w * 0.38, bumps = 4) {
+    const P = [];
+    for (let i = 0; i <= bumps; i++) {
+      const t = i / bumps;
+      P.push([x + w * t, y - Math.sin(Math.PI * t) * h * 0.55 - (i === 0 || i === bumps ? 0 : h * 0.12)]);
+    }
+    let d = `M${fp(P[0])} `;
+    const curls = [];
+    for (let i = 0; i < bumps; i++) {
+      const a = P[i], b = P[i + 1];
+      const r = Math.hypot(b[0] - a[0], b[1] - a[1]) * rr(0.52, 0.62);
+      d += `A${f(r)},${f(r)} 0 0 1 ${fp(b)} `;
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      if (i % 2 === 0 || bumps < 4) curls.push(spiralD(mx, my - r * 0.25, r * 0.55, 1.3, 200, 1));
+    }
+    d += 'Z';
+    return shape(d) + thin(curls.map(line).join('') + line(`M${f(x + w * 0.18)},${f(y - h * 0.08)} Q${f(x + w * 0.5)},${f(y - h * 0.22)} ${f(x + w * 0.8)},${f(y - h * 0.08)}`));
   }
 
   function snowcap(px, py, s = 1) {
-    const k = (v) => r1(v * s);
-    return shape(
-      `M${px - k(26)},${py + k(30)} L${px},${py} L${px + k(26)},${py + k(30)} L${px + k(13)},${py + k(22)} L${px},${py + k(34)} L${px - k(13)},${py + k(22)} Z`
-    );
+    const k = (v) => f(v * s);
+    return shape(`M${f(px - k(30))},${f(py + k(34))} L${px},${py} L${f(px + k(30))},${f(py + k(34))} L${f(px + k(18))},${f(py + k(26))} L${f(px + k(8))},${f(py + k(38))} L${f(px - k(4))},${f(py + k(27))} L${f(px - k(16))},${f(py + k(40))} Z`);
   }
 
-  function sunRays(cx, cy, r, n, len) {
-    let s = '';
-    const half = 180 / n * 0.45;
+  function mountains(P, peaks, base, opts = {}) {
+    const pts = [[20, base]];
+    peaks.forEach((p) => pts.push(p));
+    pts.push([780, base]);
+    const d = poly(pts.concat([[780, 980], [20, 980]]));
+    let s = shape(d);
+    // лінії схилів від вершин — тіні та гребені
+    let slopes = '', crest = '';
+    const all = [[20, base]].concat(peaks, [[780, base]]);
+    peaks.forEach((p, i) => {
+      const L = all[i], R = all[i + 2];
+      for (let k = 1; k <= 3; k++) {
+        const t = k / 4;
+        [L, R].forEach((q, side) => {
+          const start = lerp(p, q, t * 0.5);
+          const len = (q[1] - p[1]) * rr(0.5, 0.9) + 20;
+          const dir = side ? 1 : -1;
+          slopes += smooth([start, [start[0] + dir * len * 0.18 + rr(-4, 4), start[1] + len * 0.45], [start[0] + dir * len * 0.3, start[1] + len]], false) + ' ';
+        });
+      }
+      const pts2 = [p];
+      let x = p[0], y = p[1];
+      for (let k = 0; k < 4; k++) { x += rr(-12, 12); y += rr(28, 46); pts2.push([x, y]); }
+      crest += smooth(pts2, false) + ' ';
+    });
+    s += P.clip(d, thin(line(slopes)) + line(crest));
+    if (opts.snow) peaks.forEach((p, i) => { if (opts.snow.includes(i)) s += snowcap(p[0], p[1], opts.snowScale || 1); });
+    return s;
+  }
+
+  function pine(x, y, h, w) {
+    let s = shape(`M${f(x - w * 0.07)},${y} L${f(x - w * 0.07)},${f(y - h * 0.18)} L${f(x + w * 0.07)},${f(y - h * 0.18)} L${f(x + w * 0.07)},${y} Z`);
+    const tiers = 4;
+    for (let i = 0; i < tiers; i++) {
+      const top = y - h + i * h * 0.19, bot = top + h * 0.4, ww = w * (0.32 + i * 0.2);
+      const pts = [[x, top]];
+      const steps = 3;
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps;
+        pts.push([x + ww * t, top + (bot - top) * t]);
+        if (k < steps) pts.push([x + ww * t * 0.72, top + (bot - top) * t + 4]);
+      }
+      pts.push([x + ww * 0.45, bot - 6], [x, bot - 2], [x - ww * 0.45, bot - 6]);
+      for (let k = steps; k >= 1; k--) {
+        const t = k / steps;
+        if (k < steps) pts.push([x - ww * t * 0.72, top + (bot - top) * t + 4]);
+        pts.push([x - ww * t, top + (bot - top) * t]);
+      }
+      s += shape(poly(pts));
+    }
+    return s;
+  }
+
+  function grass(x, y, s = 1) {
+    let o = '';
+    [[-14, -38, -22], [-4, -52, -6], [6, -46, 12], [14, -32, 24]].forEach(([bx, hy, tx]) => {
+      o += shape(`M${f(x + (bx - 4) * s)},${y} Q${f(x + bx * s)},${f(y + hy * 0.5 * s)} ${f(x + tx * s)},${f(y + hy * s)} Q${f(x + (bx + 2) * s)},${f(y + hy * 0.45 * s)} ${f(x + (bx + 5) * s)},${y} Z`);
+    });
+    return o;
+  }
+
+  // листок / перо з прожилками; кут 0 — вгору, за годинниковою стрілкою
+  function leafPath(len, w) {
+    return `M0,0 C${f(w)},${f(-len * 0.3)} ${f(w)},${f(-len * 0.7)} 0,${f(-len)} C${f(-w)},${f(-len * 0.7)} ${f(-w)},${f(-len * 0.3)} 0,0 Z`;
+  }
+  function leaf(P, x, y, ang, len, w, veins = 3) {
+    const d = leafPath(len, w);
+    let v = `M0,0 L0,${f(-len)} `;
+    for (let k = 1; k <= veins; k++) {
+      const t = k / (veins + 1);
+      v += `M0,${f(-len * t)} L${f(w * 1.4)},${f(-len * (t + 0.2))} M0,${f(-len * t)} L${f(-w * 1.4)},${f(-len * (t + 0.2))} `;
+    }
+    return `<g transform="translate(${f(x)},${f(y)}) rotate(${f(ang)})">${shape(d)}${P.clip(d, thin(line(v)))}${line(d)}</g>`;
+  }
+  function feather(P, x, y, ang, len, w, barbs = 4) {
+    const d = leafPath(len, w);
+    let v = `M0,${f(len * 0.05)} L0,${f(-len)} `;
+    for (let k = 1; k <= barbs; k++) {
+      const t = k / (barbs + 1);
+      v += `M0,${f(-len * t)} Q${f(w * 0.6)},${f(-len * (t + 0.03))} ${f(w * 1.3)},${f(-len * (t + 0.14))} `;
+      v += `M0,${f(-len * t)} Q${f(-w * 0.6)},${f(-len * (t + 0.03))} ${f(-w * 1.3)},${f(-len * (t + 0.14))} `;
+    }
+    return `<g transform="translate(${f(x)},${f(y)}) rotate(${f(ang)})">${shape(d)}${P.clip(d, thin(line(v)))}${line(d)}</g>`;
+  }
+
+  function flower(x, y, r, n = 6) {
+    let s = '', veins = '';
     for (let i = 0; i < n; i++) {
       const a = (i * 360) / n;
-      const [x1, y1] = pt(cx, cy, r + 4, a - half);
-      const [x2, y2] = pt(cx, cy, r + len, a);
-      const [x3, y3] = pt(cx, cy, r + 4, a + half);
-      s += shape(`M${r1(x1)},${r1(y1)} L${r1(x2)},${r1(y2)} L${r1(x3)},${r1(y3)} Z`);
+      s += `<path d="M0,0 C${f(r * 0.55)},${f(-r * 0.45)} ${f(r * 0.5)},${f(-r * 1.4)} 0,${f(-r * 1.7)} C${f(-r * 0.5)},${f(-r * 1.4)} ${f(-r * 0.55)},${f(-r * 0.45)} 0,0 Z" transform="translate(${x},${y}) rotate(${f(a)})"/>`;
+      veins += `<path d="M0,${f(-r * 0.5)} L0,${f(-r * 1.35)}" fill="none" transform="translate(${x},${y}) rotate(${f(a)})"/>`;
     }
+    return s + thin(veins) + circle(x, y, r * 0.42) + thin(circle(x, y, r * 0.2));
+  }
+
+  function bush(P, cx, cy, r) {
+    const d = noisyCircle(cx, cy, r, 0.14, 11);
+    let arcs = '';
+    for (let i = 0; i < 5; i++) {
+      const ax = cx + rr(-r * 0.5, r * 0.5), ay = cy + rr(-r * 0.4, r * 0.4), ar = r * rr(0.2, 0.32);
+      arcs += `M${f(ax - ar)},${f(ay)} A${f(ar)},${f(ar)} 0 0 1 ${f(ax + ar)},${f(ay)} `;
+    }
+    return shape(d) + P.clip(d, thin(line(arcs)));
+  }
+
+  function moon(P, cx, cy, r) {
+    const d = circleD(cx, cy, r);
+    let s = shape(d);
+    let cr = '';
+    [[-0.35, -0.3, 0.16], [0.3, -0.42, 0.11], [0.38, 0.1, 0.08], [-0.15, 0.32, 0.13], [0.12, 0.05, 0.07], [-0.55, 0.15, 0.06], [0.05, -0.65, 0.06]].forEach(([dx, dy, k]) => {
+      const c = noisyCircle(cx + dx * r, cy + dy * r, r * k, 0.15, 8);
+      cr += shape(c) + thin(line(`M${f(cx + dx * r - r * k * 0.6)},${f(cy + dy * r + r * k * 0.2)} A${f(r * k * 0.7)},${f(r * k * 0.7)} 0 0 0 ${f(cx + dx * r + r * k * 0.6)},${f(cy + dy * r + r * k * 0.2)}`));
+    });
+    s += P.clip(d, cr);
     return s;
   }
 
-  function archWin(x, y, w, h) {
+  function sun(P, cx, cy, r, n = 16) {
+    let s = '';
+    for (let i = 0; i < n; i++) {
+      const a = (i * 360) / n, long = i % 2 === 0, len = long ? r * 0.95 : r * 0.6, half = (180 / n) * 0.55;
+      const p1 = pt(cx, cy, r + 4, a - half), p2 = pt(cx, cy, r + len, a), p3 = pt(cx, cy, r + 4, a + half);
+      s += shape(`M${fp(p1)} Q${fp(pt(cx, cy, r + len * 0.55, a - half * 0.2))} ${fp(p2)} Q${fp(pt(cx, cy, r + len * 0.55, a + half * 0.2))} ${fp(p3)} Z`);
+      if (long) s += thin(line(`M${fp(pt(cx, cy, r + 8, a))} L${fp(pt(cx, cy, r + len * 0.7, a))}`));
+    }
+    s += circle(cx, cy, r) + circle(cx, cy, r * 0.72);
+    for (let i = 0; i < 12; i++) s += circle(...pt(cx, cy, r * 0.86, i * 30), r * 0.07);
+    s += P.clip(circleD(cx, cy, r * 0.72), thin(line(spiralD(cx, cy, r * 0.6, 2.2, 0, 1))));
+    return s;
+  }
+
+  function archWin(x, y, w, h, tracery = true) {
     const r = w / 2;
     let s = shape(`M${x},${y + h} L${x},${y + r} A${r},${r} 0 0 1 ${x + w},${y + r} L${x + w},${y + h} Z`);
-    s += line(`M${x + r},${y} L${x + r},${y + h}`);
-    s += line(`M${x},${r1(y + h * 0.6)} L${x + w},${r1(y + h * 0.6)}`);
-    return s;
-  }
-
-  function roofLines(ax, ay, bl, br, by, n) {
-    let s = '';
-    for (let k = 1; k <= n; k++) {
-      const t = k / (n + 1);
-      const yy = ay + (by - ay) * t;
-      s += line(`M${r1(ax + (bl - ax) * t)},${r1(yy)} L${r1(ax + (br - ax) * t)},${r1(yy)}`);
+    if (tracery) {
+      s += thin(line(`M${x + r},${y} L${x + r},${y + h} M${x},${f(y + h * 0.55)} L${x + w},${f(y + h * 0.55)}`));
+      s += thin(circle(x + r, y + r * 1.05, r * 0.38));
     }
     return s;
   }
 
-  function flyDragon(x, y, sc) {
+  function flyDragon(x, y, sc, flip = 1) {
     return (
-      `<g transform="translate(${x},${y}) scale(${sc})" stroke-width="${r1(4 / sc)}">` +
-      shape('M0,0 C-20,-25 -45,-30 -70,-20 C-50,-15 -35,-5 -25,5 C-15,2 -5,4 0,10 C5,4 15,2 25,5 C35,-5 50,-15 70,-20 C45,-30 20,-25 0,0 Z') +
-      shape('M-5,2 L0,-14 L5,2 Z') +
-      line('M0,10 C6,28 -6,42 10,54') +
+      `<g transform="translate(${x},${y}) scale(${f(sc * flip)},${f(sc)})" stroke-width="${f(3.4 / sc)}">` +
+      shape('M0,0 C-20,-28 -48,-40 -86,-34 C-74,-24 -70,-14 -66,-4 C-58,-8 -50,-6 -44,2 C-38,-2 -30,0 -24,8 C-14,4 -6,6 0,12 C6,6 14,4 24,8 C30,0 38,-2 44,2 C50,-6 58,-8 66,-4 C70,-14 74,-24 86,-34 C48,-40 20,-28 0,0 Z') +
+      line('M-30,-26 L-66,-4 M-30,-26 L-44,2 M-30,-26 L-24,8 M30,-26 L66,-4 M30,-26 L44,2 M30,-26 L24,8') +
+      shape('M-6,4 C-8,-8 -4,-18 0,-22 C4,-18 8,-8 6,4 Z') +
+      line('M0,12 C8,30 -8,44 6,58 C12,64 20,60 22,56') +
       '</g>'
     );
   }
-
-  function bird(x, y) {
-    return line(`M${x - 12},${y - 6} Q${x - 6},${y - 10} ${x},${y} Q${x + 6},${y - 10} ${x + 12},${y - 6}`);
+  function bird(x, y, s = 1) {
+    return line(`M${f(x - 14 * s)},${f(y - 6 * s)} Q${f(x - 7 * s)},${f(y - 12 * s)} ${x},${y} Q${f(x + 7 * s)},${f(y - 12 * s)} ${f(x + 14 * s)},${f(y - 6 * s)}`);
   }
-
   function cubic(p0, p1, p2, p3, t) {
     const u = 1 - t;
     return [
@@ -118,364 +343,474 @@
       u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1],
     ];
   }
+  // смужки впоперек фігури (ребра рогів, пластини шиї)
+  function ridges(a, b, n, half, bend = 0) {
+    let d = '';
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    const nx = -dy / len, ny = dx / len;
+    for (let k = 1; k <= n; k++) {
+      const c = lerp(a, b, k / (n + 1));
+      d += `M${f(c[0] - nx * half)},${f(c[1] - ny * half)} Q${f(c[0] + (dx / len) * bend)},${f(c[1] + (dy / len) * bend)} ${f(c[0] + nx * half)},${f(c[1] + ny * half)} `;
+    }
+    return d;
+  }
 
-  /* ---------- 1. Тейрн ---------- */
+  /* =================== 1. Тейрн =================== */
   function tairn() {
+    const P = new Page(11);
     let s = '';
-    [[80, 90, 14], [150, 210, 10], [60, 340, 12], [110, 450, 9], [700, 90, 14], [745, 250, 10], [700, 430, 12], [250, 60, 9], [610, 56, 10]]
-      .forEach(([x, y, r]) => (s += star4(x, y, r)));
-    s += circle(430, 330, 230);
-    s += circle(330, 240, 34) + circle(540, 200, 24) + circle(590, 320, 16) + circle(290, 360, 14);
-    s += cloud(70, 560, 190);
-    s += cloud(520, 150, 170);
-    s += shape('M20,980 L20,700 L110,590 L170,650 L260,540 L360,690 L470,600 L560,700 L650,580 L780,700 L780,980 Z');
-    s += snowcap(110, 590) + snowcap(260, 540) + snowcap(650, 580);
+    s += stars([[70, 80, 14], [140, 190, 9], [55, 300, 11], [100, 400, 8], [710, 80, 14], [748, 240, 9], [705, 440, 11], [250, 52, 8], [610, 50, 10], [180, 120, 4], [90, 240, 3], [680, 170, 4], [740, 380, 3], [40, 150, 3], [330, 40, 3]]);
+    s += moon(P, 430, 330, 230);
+    s += cloud(560, 190, 200, 80, 4);
+    s += mountains(P, [[90, 640], [160, 560], [230, 610], [300, 520], [380, 600], [460, 540], [540, 620], [640, 530], [720, 600]], 700, { snow: [1, 3, 5, 7], strata: 40 });
+    s += cloud(40, 600, 230, 90, 5);
+    // ліс на передньому плані зліва
+    [[60, 980, 190, 80], [140, 985, 230, 96], [230, 985, 200, 86], [320, 990, 170, 74], [400, 995, 150, 64], [30, 990, 130, 56]].forEach(([x, y, h, w]) => (s += pine(x, y, h, w)));
     // шипи на шиї
-    [[628, 408, 700, 400, 672, 462], [678, 470, 760, 462, 705, 535], [706, 550, 768, 560, 722, 625], [722, 640, 768, 668, 730, 712]]
-      .forEach(([a, b, tx, ty, c, d]) => (s += shape(`M${a},${b} L${tx},${ty} L${c},${d} Z`)));
+    [[[606, 398], [648, 318], [656, 426]], [[660, 440], [742, 392], [692, 492]], [[700, 508], [772, 488], [717, 572]], [[718, 592], [774, 588], [727, 656]], [[728, 680], [774, 694], [732, 752]], [[731, 778], [772, 806], [730, 846]]]
+      .forEach(([a, t, b]) => {
+        s += shape(`M${fp(a)} Q${fp(lerp(lerp(a, t, 0.5), [t[0] + 10, t[1] + 10], 0.1))} ${fp(t)} Q${fp(lerp(lerp(b, t, 0.5), [t[0], t[1] + 20], 0.1))} ${fp(b)} Z`);
+        s += thin(line(`M${fp(lerp(a, b, 0.5))} L${fp(lerp(lerp(a, b, 0.5), t, 0.85))}`));
+      });
     // роги
-    s += shape('M500,374 C560,300 640,252 745,232 C672,282 622,330 585,390 Z');
-    s += shape('M572,392 C640,360 700,354 765,368 C712,384 662,404 618,424 Z');
-    // гребінь на носі
-    [[252, 466], [295, 454], [337, 442]].forEach(([x, y]) => (s += shape(`M${x - 13},${y + 4} L${x},${y - 16} L${x + 13},${y - 3} Z`)));
-    const head =
-      'M150,520 C160,495 180,482 210,478 L380,430 C400,400 420,382 450,378 C500,365 560,370 610,400 ' +
-      'C680,450 720,600 730,760 C735,840 722,920 705,980 L470,980 C480,880 470,760 440,660 ' +
-      'C420,630 380,615 330,610 L200,588 C175,583 155,562 150,540 Z';
-    s += shape(head);
-    // луска на шиї
-    let sc = '';
-    for (let row = 0, y = 690; y < 1000; y += 26, row++) {
-      for (let x = 420 + (row % 2 ? 18 : 0); x < 770; x += 36) {
-        sc += `M${x - 18},${y} A18,18 0 0 0 ${x + 18},${y} `;
-      }
-    }
-    s += `<g clip-path="url(#neck)">${line(sc)}</g>`;
-    // морда
-    s += shape('M360,432 C390,396 440,386 492,396 L470,407 C440,404 402,412 373,438 Z');
-    s += shape('M380,447 C402,425 440,420 465,433 C445,455 410,460 380,447 Z');
-    s += `<ellipse cx="424" cy="440" rx="5" ry="12" fill="#111"/>`;
-    s += shape('M198,496 C208,486 222,488 226,497 C215,501 206,501 198,496 Z');
-    s += line('M152,533 C210,543 260,552 300,558 C340,564 375,580 402,602');
-    [175, 200, 225, 250, 275].forEach((x) => {
-      const y = r1(535 + (x - 152) * 0.15);
-      s += shape(`M${x},${y} L${x + 7},${y + 14} L${x + 14},${y + 1} Z`);
-    });
-    s += line('M312,606 C330,566 370,548 420,552 C455,556 476,590 482,640');
-    s += line('M520,420 C560,440 590,470 600,520');
-    return wrap(s, `<clipPath id="neck"><path d="${head}"/></clipPath>`);
-  }
-
-  /* ---------- 2. Андарна ---------- */
-  function andarna() {
-    let s = '';
-    s += sunRays(150, 170, 70, 12, 48);
-    s += circle(150, 170, 70);
-    s += cloud(470, 210, 220);
-    s += cloud(300, 120, 120);
-    [[260, 300, 14], [560, 300, 12], [700, 420, 14], [90, 380, 11]].forEach(([x, y, r]) => (s += star4(x, y, r)));
-    // квіти та трава
-    s += line('M80,902 C76,930 84,955 80,980') + leaf(80, 960, -50, 40, 12, true) + flower(80, 880, 22);
-    s += line('M730,882 C734,920 726,950 730,980') + leaf(730, 950, 55, 40, 12, true) + flower(730, 860, 20);
-    s += line('M60,780 C64,800 58,815 62,830') + flower(60, 765, 14, 5);
-    s += shape('M100,980 L112,920 L124,980 Z') + shape('M690,980 L700,930 L712,980 Z');
-    // скеля
-    s += shape('M150,980 C140,880 190,800 280,792 L580,792 C660,798 702,880 690,980 Z');
-    s += line('M250,830 L290,870 L270,920') + line('M560,820 L520,880 L545,940') + line('M380,900 L430,930 L470,915');
-    // хвіст із пір'ям
-    [-70, -45, -20, 5, 30].forEach((a, i) => (s += leaf(676, 668, a, 112 - (i === 0 || i === 4 ? 12 : 0), 24)));
-    s += shape('M520,740 C600,780 660,800 690,760 C710,730 700,690 670,680 L680,660 C730,680 745,740 715,790 C680,840 590,830 510,770 Z');
-    // шия
-    const neck = 'M395,482 C380,440 372,410 378,380 L440,375 C445,410 460,450 485,487 Z';
-    s += shape(neck);
-    s += `<g clip-path="url(#aneck)">${line('M360,420 L480,412 M360,450 L480,442')}</g>`;
-    // тіло
-    s += shape('M330,700 C300,600 330,500 420,470 C500,450 560,520 560,610 C560,700 520,760 440,770 C390,775 350,750 330,700 Z');
-    s += line('M352,640 C380,690 420,712 470,716');
-    // лапи
-    s += shape('M455,690 C515,665 570,715 556,772 L562,792 L480,792 C492,768 475,735 455,690 Z');
-    s += shape('M375,680 C365,730 355,760 335,790 L398,792 C406,760 415,730 425,700 Z');
-    s += line('M355,792 L359,776 M376,792 L379,776') + line('M500,792 L503,776 M525,792 L527,776');
-    // крило
-    s += shape('M450,520 C520,440 620,400 700,420 C680,450 660,470 640,480 C660,500 650,520 620,530 C630,555 610,570 580,575 C580,600 560,615 530,610 C510,580 480,550 450,520 Z');
-    s += line('M470,535 L640,480 M490,555 L620,530 M510,578 L580,575');
+    const horn1 = smooth([[495, 382], [530, 330], [590, 278], [660, 240], [752, 214], [702, 250], [645, 296], [598, 350], [568, 394]]);
+    const horn2 = smooth([[572, 398], [625, 364], [690, 348], [766, 352], [714, 374], [660, 398], [612, 428]]);
+    s += shape(horn1) + P.clip(horn1, thin(line(ridges([520, 370], [735, 222], 7, 50, 8))));
+    s += shape(horn2) + P.clip(horn2, thin(line(ridges([590, 405], [755, 356], 5, 40, 6))));
+    // горбики на носі
+    [[240, 470, 11], [276, 460, 11], [312, 450, 11], [348, 440, 11]].forEach(([x, y, r]) => (s += shape(`M${x - r},${y + 4} Q${x},${y - r * 2} ${x + r},${y + 4} Z`)));
     // голова
-    s += shape('M370,268 C365,235 375,215 395,200 C395,225 400,248 410,265 Z');
-    s += shape('M420,272 C430,240 450,225 475,218 C465,240 458,262 450,285 Z');
-    s += leaf(458, 312, 62, 62, 14) + leaf(455, 340, 100, 58, 14) + leaf(445, 290, 35, 56, 13);
-    s += shape('M245,372 C245,350 270,340 300,338 C305,290 340,260 390,262 C440,264 470,300 465,340 C462,375 435,398 400,398 L290,398 C262,398 245,390 245,372 Z');
-    s += circle(400, 325, 24);
-    s += `<ellipse cx="405" cy="326" rx="8" ry="15" fill="#111"/>` + circle(397, 315, 5);
-    s += `<ellipse cx="263" cy="362" rx="5" ry="3"/>`;
-    s += line('M268,385 C298,392 328,390 350,383');
-    s += line('M330,345 C340,330 355,322 372,320');
-    return wrap(s, `<clipPath id="aneck"><path d="${neck}"/></clipPath>`);
+    const head = smooth([[470, 980], [478, 900], [475, 800], [460, 710], [440, 660], [405, 632], [360, 618], [300, 606], [230, 594], [185, 585], [160, 565], [150, 528], [162, 500], [188, 484], [232, 472], [300, 452], [370, 432], [405, 405], [440, 385], [490, 372], [545, 372], [600, 392], [650, 430], [690, 490], [715, 570], [728, 660], [732, 760], [725, 860], [712, 980]], false) + ' Z';
+    s += shape(head);
+    // дрібна луска на морді, велика — на шиї
+    s += P.clip(head, thin(line(scalesD(140, 360, 760, 700, 10))));
+    const neckZone = 'M430,668 C520,646 620,610 745,600 L760,1000 L420,1000 Z';
+    s += P.clip(head, shape(neckZone) + P.clip(neckZone, line(scalesD(430, 640, 760, 1000, 17))));
+    // черевні пластини
+    const belly = smooth([[470, 990], [478, 900], [475, 800], [460, 710], [440, 660], [470, 668], [505, 690], [525, 760], [535, 850], [538, 990]], false) + ' Z';
+    s += P.clip(head, shape(belly) + P.clip(belly, line(strataD(400, 690, 560, 1000, 30, 3))));
+    // око
+    const eye = smooth([[383, 452], [408, 430], [445, 422], [472, 432], [458, 453], [420, 462]]);
+    s += shape(smooth([[355, 440], [385, 410], [430, 395], [482, 396], [520, 410], [492, 420], [452, 414], [410, 425], [378, 448]]));
+    s += shape(eye) + P.clip(eye, circle(430, 441, 15) + thin(line(Array.from({ length: 12 }, (_, i) => `M${fp(pt(430, 441, 6, i * 30))} L${fp(pt(430, 441, 15, i * 30))}`).join(' '))) + `<ellipse cx="430" cy="441" rx="3.5" ry="12" fill="#111"/>`) + line(eye);
+    // ніздря, паща, зуби
+    s += shape('M196,498 C206,486 222,487 228,497 C216,503 205,503 196,498 Z');
+    s += line(smooth([[156, 540], [220, 552], [290, 562], [350, 574], [398, 596], [424, 622]], false));
+    [178, 202, 226, 252, 278, 304, 330].forEach((x, i) => {
+      const y = 541 + (x - 156) * 0.12 + (i > 4 ? (x - 300) * 0.1 : 0);
+      s += shape(`M${x},${f(y)} L${x + 6},${f(y + 15)} L${x + 13},${f(y + 2)} Z`);
+    });
+    [210, 262].forEach((x) => { const y = 556 + (x - 156) * 0.12; s += shape(`M${x},${f(y + 4)} L${x + 6},${f(y - 9)} L${x + 12},${f(y + 5)} Z`); });
+    s += thin(line(smooth([[190, 584], [250, 576], [320, 584], [380, 606]], false)));
+    // дим із ніздрі
+    s += line(smooth([[196, 494], [165, 476], [140, 470], [118, 476]], false)) + line(spiralD(105, 440, 40, 1.5, 70, -1)) + line(spiralD(70, 360, 30, 1.5, 40, -1)) + line(spiralD(140, 330, 22, 1.4, 0, -1));
+    return P.svg(s);
   }
 
-  /* ---------- 3. Басгіат ---------- */
+  /* =================== 2. Андарна =================== */
+  function andarna() {
+    const P = new Page(22);
+    let s = '';
+    s += sun(P, 150, 165, 62, 16);
+    s += cloud(420, 215, 260, 100, 5);
+    s += cloud(270, 112, 150, 60, 3);
+    s += mountains(P, [[60, 660], [150, 590], [240, 640], [330, 570], [420, 640], [520, 580], [610, 650], [700, 590]], 720, { snow: [1, 3, 5, 7], snowScale: 0.8, strata: 34 });
+    s += stars([[600, 320, 12], [250, 300, 10], [700, 460, 12], [90, 420, 9], [520, 120, 4], [350, 260, 3], [740, 300, 4]]);
+    // луг
+    const meadow = 'M20,980 L20,760 C150,740 300,770 400,760 C520,750 650,740 780,770 L780,980 Z';
+    s += shape(meadow);
+    [[40, 830], [110, 800], [70, 920], [720, 820], [760, 900], [680, 960], [120, 960]].forEach(([x, y]) => (s += grass(x, y, 1.1)));
+    s += line('M80,895 C76,930 84,955 80,980') + leaf(P, 80, 950, -55, 46, 13) + flower(80, 878, 18, 6);
+    s += line('M735,872 C740,920 728,950 734,980') + leaf(P, 735, 940, 55, 46, 13) + flower(735, 856, 17, 7);
+    s += line('M45,770 C50,790 42,810 47,830') + flower(45, 758, 11, 5);
+    s += line('M765,770 C760,790 768,805 764,820') + flower(765, 758, 10, 5);
+    // скеля
+    const rock = smooth([[130, 990], [138, 905], [172, 838], [240, 800], [330, 786], [450, 782], [560, 790], [640, 815], [688, 870], [705, 940], [702, 990]], false) + ' Z';
+    s += shape(rock) + P.clip(rock, line(crackD(130, 780, 710, 990, 62, 0.33, 0.35)));
+    // хвіст і пір'яне віяло
+    [[-78, 98], [-55, 112], [-32, 120], [-8, 122], [16, 118], [40, 106]].forEach(([a, l]) => (s += feather(P, 682, 668, a, l, 23, 5)));
+    const tail = ribbon([[520, 742], [590, 785], [660, 795], [702, 758], [700, 712], [684, 676]], [20, 18, 16, 14, 11, 8]);
+    s += shape(tail) + P.clip(tail, thin(line(scalesD(500, 640, 730, 830, 8))));
+    // крило з пір'ям
+    [[520, 478, -25, 100], [560, 444, -15, 122], [600, 414, -5, 138], [640, 386, 5, 142], [680, 358, 15, 132], [714, 332, 25, 112]].forEach(([x, y, a, l]) => (s += feather(P, x, y, a, l, 22, 5)));
+    [[540, 466, -18, 76], [580, 434, -8, 86], [620, 404, 2, 90], [660, 376, 12, 86], [698, 348, 22, 74]].forEach(([x, y, a, l]) => (s += feather(P, x, y, a, l, 17, 3)));
+    const arm = smooth([[448, 524], [490, 474], [545, 426], [610, 380], [680, 336], [735, 306], [726, 334], [672, 374], [612, 420], [556, 466], [506, 514], [482, 548]]);
+    s += shape(arm) + P.clip(arm, thin(line(scalesD(440, 300, 740, 560, 8))));
+    // шия
+    const neck = smooth([[398, 492], [384, 450], [377, 412], [384, 370], [445, 366], [450, 410], [466, 452], [492, 490]]);
+    s += shape(neck) + P.clip(neck, thin(line(ridges([420, 380], [430, 485], 5, 50, -4))));
+    // тіло
+    const body = smooth([[335, 700], [318, 640], [330, 570], [370, 510], [425, 478], [490, 478], [540, 515], [565, 580], [562, 660], [535, 730], [480, 770], [410, 776], [360, 752]]);
+    s += shape(body) + P.clip(body, thin(line(scalesD(310, 470, 580, 790, 11))));
+    const belly = 'M300,560 C380,560 400,650 400,800 L300,800 Z';
+    s += P.clip(body, shape(smooth([[300, 520], [372, 520], [395, 600], [400, 690], [440, 790], [300, 790]])) + thin(line(ridges([360, 520], [400, 780], 8, 60, 0))));
+    void belly;
+    // задня лапа
+    const hind = smooth([[455, 690], [505, 668], [556, 696], [565, 745], [552, 780], [480, 790], [478, 755]]);
+    s += shape(hind) + P.clip(hind, thin(line(scalesD(450, 660, 570, 790, 9))));
+    s += shape('M478,790 C480,770 500,764 520,772 L560,776 C572,780 574,792 566,794 Z');
+    [[488, 792], [512, 794], [536, 794], [558, 794]].forEach(([x, y]) => (s += shape(`M${x},${y - 2} Q${x - 4},${y + 6} ${x - 10},${y + 8} Q${x - 2},${y + 10} ${x + 6},${y} Z`)));
+    // передня лапа
+    const front = smooth([[378, 680], [425, 690], [420, 735], [408, 770], [400, 792], [342, 792], [356, 760], [368, 725]]);
+    s += shape(front) + P.clip(front, thin(line(ridges([395, 690], [375, 785], 4, 40, 0))));
+    [[350, 792], [372, 794], [394, 794]].forEach(([x, y]) => (s += shape(`M${x},${y - 2} Q${x - 4},${y + 6} ${x - 10},${y + 8} Q${x - 2},${y + 10} ${x + 6},${y} Z`)));
+    // голова
+    [[458, 316, 64, 62], [462, 340, 92, 60], [446, 292, 38, 58], [452, 360, 116, 50], [430, 278, 18, 48]].forEach(([x, y, a, l]) => (s += feather(P, x, y, a, l, 13, 3)));
+    const horn = (pts) => { const d = smooth(pts); return shape(d) + P.clip(d, thin(line(ridges(pts[0], pts[2], 3, 14)))); };
+    s += horn([[370, 270], [362, 236], [372, 208], [394, 196], [393, 225], [402, 250], [410, 266]]);
+    s += horn([[420, 274], [430, 242], [452, 224], [478, 216], [466, 240], [458, 262], [450, 286]]);
+    const head = smooth([[245, 372], [252, 352], [280, 340], [302, 334], [312, 300], [340, 272], [385, 262], [430, 268], [462, 296], [468, 338], [452, 375], [420, 395], [380, 401], [300, 401], [262, 394]]);
+    s += shape(head);
+    s += P.clip(head, thin(line(scalesD(330, 255, 470, 300, 8))));
+    s += thin(line(smooth([[312, 300], [336, 292], [362, 290]], false)));
+    [[338, 282], [362, 272], [388, 268]].forEach(([x, y]) => (s += thin(shape(`M${x},${y - 7} L${x + 6},${y} L${x},${y + 7} L${x - 6},${y} Z`))));
+    s += circle(400, 326, 26) + circle(402, 327, 18);
+    s += P.clip(circleD(402, 327, 18), thin(line(Array.from({ length: 10 }, (_, i) => `M${fp(pt(402, 327, 8, i * 36))} L${fp(pt(402, 327, 18, i * 36))}`).join(' '))));
+    s += `<ellipse cx="404" cy="327" rx="6" ry="13" fill="#111"/>` + circle(395, 316, 5) + circle(412, 337, 2.5);
+    s += line('M368,310 C380,292 410,288 430,298');
+    s += `<ellipse cx="263" cy="362" rx="6" ry="3.5"/>`;
+    s += line('M266,385 C298,393 330,391 352,382');
+    s += thin(line('M340,386 C346,380 352,380 356,385') + circle(330, 365, 9) + line('M258,350 C262,346 268,344 274,345'));
+    return P.svg(s);
+  }
+
+  /* =================== 3. Басгіат =================== */
   function basgiath() {
+    const P = new Page(33);
     let s = '';
-    [[70, 80, 12], [180, 150, 9], [300, 70, 11], [470, 110, 10], [740, 260, 11], [60, 230, 9], [560, 60, 9]]
-      .forEach(([x, y, r]) => (s += star4(x, y, r)));
-    s += shape('M650,80 A60,60 0 0 0 650,200 A75,75 0 0 1 650,80 Z');
-    s += cloud(60, 330, 160);
-    s += cloud(560, 300, 150);
-    s += shape('M20,700 L20,520 L120,380 L200,470 L300,330 L400,450 L500,340 L620,480 L700,380 L780,470 L780,700 Z');
-    s += snowcap(120, 380) + snowcap(300, 330) + snowcap(500, 340) + snowcap(700, 380);
-    s += flyDragon(160, 230, 0.8) + flyDragon(440, 190, 0.55) + flyDragon(690, 330, 0.45);
+    s += stars([[60, 70, 12], [175, 140, 9], [300, 62, 10], [470, 105, 9], [745, 250, 10], [55, 230, 8], [560, 58, 8], [120, 260, 3], [400, 40, 3], [520, 170, 3], [740, 140, 4]]);
+    const cres = 'M650,72 A66,66 0 1 0 650,204 A80,80 0 0 1 650,72 Z';
+    s += shape(cres) + P.clip(cres, thin(line(strataD(580, 80, 660, 200, 26, 6)) + circle(615, 120, 8) + circle(605, 160, 6)));
+    s += cloud(40, 330, 190, 70, 4);
+    s += cloud(560, 300, 190, 70, 4);
+    s += mountains(P, [[110, 380], [200, 470], [300, 330], [400, 450], [500, 340], [620, 480], [700, 380]], 700, { snow: [0, 2, 4, 6], strata: 38 });
+    s += flyDragon(170, 225, 0.85) + flyDragon(450, 185, 0.55, -1) + flyDragon(700, 320, 0.45);
+    // бічні крила замку
+    const wingL = 'M40,600 L40,500 L175,500 L175,600 Z', wingR = 'M625,600 L625,505 L760,505 L760,600 Z';
+    s += shape('M30,502 L107,440 L185,502 Z') + P.clip('M30,502 L107,440 L185,502 Z', thin(line(scalesD(30, 440, 185, 505, 9))));
+    s += shape('M615,507 L692,445 L770,507 Z') + P.clip('M615,507 L692,445 L770,507 Z', thin(line(scalesD(615, 445, 770, 510, 9))));
+    s += shape(wingL) + P.clip(wingL, thin(line(bricksD(40, 500, 175, 600, 34, 17))));
+    s += shape(wingR) + P.clip(wingR, thin(line(bricksD(625, 505, 760, 600, 34, 17))));
+    [60, 100, 140].forEach((x) => (s += archWin(x, 525, 20, 44, false)));
+    [645, 685, 725].forEach((x) => (s += archWin(x, 528, 20, 44, false)));
     // центральна вежа
-    s += `<rect x="345" y="220" width="110" height="200"/>`;
-    s += archWin(385, 255, 30, 50) + archWin(385, 335, 30, 50);
-    s += shape('M335,222 L400,95 L465,222 Z') + roofLines(400, 95, 335, 465, 222, 3);
-    s += line('M400,95 L400,48') + shape('M400,50 L442,61 L400,74 Z');
-    // мури
+    const ct = 'M345,220 L455,220 L455,420 L345,420 Z';
+    s += shape(ct) + P.clip(ct, thin(line(bricksD(345, 220, 455, 420, 28, 16))));
+    s += archWin(383, 250, 34, 56) + archWin(383, 330, 34, 56);
+    const croof = 'M332,224 L400,92 L468,224 Z';
+    s += shape(croof) + P.clip(croof, thin(line(scalesD(330, 92, 470, 226, 10))));
+    s += line('M400,92 L400,48') + shape('M400,50 C415,46 430,58 446,54 L440,64 L446,74 C430,78 415,66 400,72 Z');
+    // мури з зубцями
     for (let i = 0; i < 8; i++) s += `<rect x="${220 + i * 45}" y="398" width="25" height="26"/>`;
-    s += `<rect x="220" y="420" width="360" height="180"/>`;
-    s += archWin(280, 450, 26, 44) + archWin(494, 450, 26, 44);
-    s += line('M240,525 L340,525 M460,525 L560,525 M270,560 L350,560 M450,560 L530,560');
-    s += shape('M360,600 L360,540 A40,40 0 0 1 440,540 L440,600 Z');
-    s += line('M380,505.4 L380,600 M400,500 L400,600 M420,505.4 L420,600 M360,562 L440,562 M360,582 L440,582');
+    const wall = 'M220,420 L580,420 L580,600 L220,600 Z';
+    s += shape(wall) + P.clip(wall, thin(line(bricksD(220, 420, 580, 600, 36, 18))));
+    s += archWin(276, 446, 34, 54) + archWin(490, 446, 34, 54);
+    // прапори на мурі
+    [[316, 432], [454, 432]].forEach(([x, y]) => {
+      const ban = `M${x},${y} L${x + 30},${y} L${x + 30},${y + 110} L${x + 15},${y + 96} L${x},${y + 110} Z`;
+      s += shape(ban) + shape(`M${x + 15},${y + 30} L${x + 25},${y + 48} L${x + 15},${y + 66} L${x + 5},${y + 48} Z`) + thin(line(`M${x},${y + 14} L${x + 30},${y + 14} M${x},${y + 82} L${x + 30},${y + 82}`));
+    });
+    // брама
+    const gate = 'M356,600 L356,536 A44,44 0 0 1 444,536 L444,600 Z';
+    s += shape('M344,600 L344,532 A56,56 0 0 1 456,532 L456,600 Z') + P.clip('M344,600 L344,532 A56,56 0 0 1 456,532 L456,600 Z', thin(line(Array.from({ length: 9 }, (_, i) => { const a = 180 + i * 22.5; return `M${fp(pt(400, 532, 44, a))} L${fp(pt(400, 532, 60, a))}`; }).join(' '))));
+    s += shape(gate) + P.clip(gate, line('M378,480 L378,600 M400,480 L400,600 M422,480 L422,600 M340,556 L460,556 M340,580 L460,580'));
     // бічні вежі
-    s += `<rect x="170" y="300" width="90" height="300"/>`;
-    s += archWin(200, 340, 30, 50) + archWin(200, 450, 30, 50);
-    s += shape('M160,302 L215,185 L270,302 Z') + roofLines(215, 185, 160, 270, 302, 3);
-    s += line('M215,185 L215,148') + shape('M215,150 L250,159 L215,170 Z');
-    s += `<rect x="545" y="280" width="90" height="320"/>`;
-    s += archWin(575, 320, 30, 50) + archWin(575, 440, 30, 50);
-    s += shape('M535,282 L590,160 L645,282 Z') + roofLines(590, 160, 535, 645, 282, 3);
-    s += line('M590,160 L590,122') + shape('M590,124 L625,133 L590,144 Z');
-    // скеля та дорога
-    s += shape('M20,980 L20,700 C120,690 170,640 180,600 L640,600 C680,640 720,665 780,680 L780,980 Z');
-    s += line('M60,760 L180,740 L240,770') + line('M600,690 L700,700') + line('M590,800 L700,780 L760,800');
-    s += line('M60,880 L200,860 L230,890') + line('M640,900 L760,880');
-    s += shape('M370,600 L430,600 L430,650 L560,720 L560,760 L300,860 L300,900 L540,980 L470,980 L240,900 L240,850 L490,750 L370,690 Z');
-    return wrap(s);
+    [[170, 300, 90, 215, 185], [545, 280, 90, 590, 160]].forEach(([x, y, w, ax, ay]) => {
+      const t = `M${x},${y} L${x + w},${y} L${x + w},600 L${x},600 Z`;
+      s += shape(t) + P.clip(t, thin(line(bricksD(x, y, x + w, 600, 30, 16))));
+      s += archWin(x + 28, y + 40, 34, 56) + archWin(x + 28, y + 150, 34, 56);
+      s += thin(line(`M${x},${y + 120} L${x + w},${y + 120}`) + line(`M${x},${y + 124} L${x + w},${y + 124}`));
+      const roof = `M${x - 12},${y + 2} L${ax},${ay} L${x + w + 12},${y + 2} Z`;
+      s += shape(roof) + P.clip(roof, thin(line(scalesD(x - 12, ay, x + w + 12, y + 4, 9))));
+      s += line(`M${ax},${ay} L${ax},${ay - 38}`) + shape(`M${ax},${ay - 36} C${ax + 14},${ay - 40} ${ax + 26},${ay - 30} ${ax + 40},${ay - 33} L${ax + 34},${ay - 24} L${ax + 40},${ay - 15} C${ax + 26},${ay - 12} ${ax + 14},${ay - 22} ${ax},${ay - 16} Z`);
+    });
+    // скеля
+    const cliff = 'M20,980 L20,700 C120,690 170,640 180,600 L640,600 C680,640 720,665 780,680 L780,980 Z';
+    s += shape(cliff) + P.clip(cliff, line(crackD(20, 600, 780, 990, 58, 0.33, 0.3)));
+    // дорога
+    const road = 'M372,600 L428,600 L428,650 L560,720 L560,760 L300,860 L300,900 L540,980 L466,980 L240,900 L240,850 L490,752 L372,690 Z';
+    s += shape(road) + P.clip(road, thin(line(crackD(230, 600, 570, 990, 22, 0.3, 0.1))));
+    // ялинки
+    [[60, 985, 170, 70], [110, 990, 140, 60], [700, 990, 180, 74], [750, 985, 130, 56], [645, 992, 120, 52]].forEach(([x, y, h, w]) => (s += pine(x, y, h, w)));
+    s += bush(P, 200, 640, 26) + bush(P, 610, 645, 24);
+    return P.svg(s);
   }
 
-  /* ---------- 4. Парапет ---------- */
+  /* =================== 4. Парапет =================== */
   function parapet() {
+    const P = new Page(44);
     let s = '';
-    s += sunRays(640, 140, 55, 10, 40) + circle(640, 140, 55);
-    s += cloud(70, 200, 170) + cloud(330, 140, 140);
-    s += line('M80,320 C140,270 230,290 220,345 C212,385 160,375 172,345') + line('M440,300 C500,260 580,280 600,320');
-    s += bird(300, 260) + bird(340, 280) + bird(520, 220);
-    s += shape('M20,640 L20,560 L120,470 L210,560 L330,430 L450,560 L560,450 L660,540 L780,440 L780,640 Z');
-    s += snowcap(330, 430) + snowcap(560, 450, 0.9);
-    s += cloud(250, 790, 300) + cloud(300, 900, 210);
-    s += shape('M240,980 C300,950 500,950 560,980 Z');
-    s += line('M290,972 C340,962 400,962 450,972');
+    s += sun(P, 640, 130, 50, 14);
+    s += cloud(50, 210, 200, 80, 4) + cloud(320, 140, 150, 60, 3);
+    s += thin(line(spiralD(130, 300, 40, 1.6, 180, 1)) + line('M90,300 C40,300 30,330 60,340') + line(spiralD(520, 290, 30, 1.4, 180, 1)) + line('M490,290 C450,288 440,310 420,300'));
+    s += bird(300, 255) + bird(340, 275, 0.8) + bird(520, 215) + bird(470, 236, 0.7);
+    s += mountains(P, [[110, 480], [210, 560], [330, 430], [450, 555], [560, 450], [660, 540], [740, 460]], 640, { snow: [0, 2, 4, 6], strata: 34 });
+    s += cloud(230, 800, 330, 110, 5) + cloud(290, 912, 230, 80, 4);
+    const river = 'M230,990 C300,955 500,955 570,990 Z';
+    s += shape(river) + P.clip(river, thin(line(wavesD(230, 965, 570, 990, 9, 3, 30))));
     // скелі
-    s += shape('M20,980 L20,560 L250,560 L265,640 L235,720 L280,820 L245,900 L260,980 Z');
-    s += line('M60,640 L150,620 L200,660') + line('M70,760 L180,740') + line('M50,880 L170,860 L220,880');
-    s += shape('M780,980 L780,560 L550,560 L535,650 L570,730 L525,830 L560,900 L545,980 Z');
-    s += line('M740,640 L650,620 L600,660') + line('M730,760 L620,740') + line('M750,880 L630,860 L580,880');
-    // арка під мостом
-    s += shape('M210,560 L590,560 L590,660 C520,600 280,600 210,660 Z');
-    for (let k = 1; k < 10; k++) {
-      const [bx, by] = cubic([590, 660], [520, 600], [280, 600], [210, 660], k / 10);
-      s += line(`M${r1(bx)},560 L${r1(bx)},${r1(by)}`);
+    const cl = 'M20,980 L20,560 L250,560 L265,640 L235,720 L280,820 L245,900 L260,980 Z';
+    const cr = 'M780,980 L780,560 L550,560 L535,650 L570,730 L525,830 L560,900 L545,980 Z';
+    s += shape(cl) + P.clip(cl, line(crackD(20, 560, 280, 990, 52, 0.33, 0.3)));
+    s += shape(cr) + P.clip(cr, line(crackD(520, 560, 780, 990, 52, 0.33, 0.3)));
+    // арка з клинчастими каменями
+    const arch = 'M210,560 L590,560 L590,664 C520,602 280,602 210,664 Z';
+    s += shape(arch);
+    let vous = '';
+    for (let k = 1; k < 14; k++) {
+      const [bx, by] = cubic([590, 664], [520, 602], [280, 602], [210, 664], k / 14);
+      vous += `M${f(bx)},560 L${f(bx)},${f(by)} `;
     }
+    s += P.clip(arch, line(vous) + thin(line('M200,585 L600,585')));
     // парапет
-    s += `<rect x="230" y="530" width="340" height="30"/>`;
-    for (let x = 264; x < 570; x += 34) s += line(`M${x},530 L${x},560`);
-    // вершниця на парапеті
-    s += line('M393,508 L370,498 M407,508 L430,498');
-    s += shape('M393,503 L407,503 L414,530 L386,530 Z');
+    const deck = 'M230,528 L570,528 L570,560 L230,560 Z';
+    s += shape(deck) + P.clip(deck, thin(line(bricksD(230, 528, 570, 560, 30, 16))));
+    // вершниця з плащем
+    s += shape('M394,505 C386,512 376,524 366,530 L404,530 Z');
+    s += line('M394,509 L372,498 M406,509 L428,498');
+    s += shape('M393,503 L407,503 L413,530 L387,530 Z');
     s += circle(400, 492, 9);
-    s += line('M406,488 C416,496 414,508 420,516');
+    s += line('M406,487 C418,496 414,508 422,518');
     // вежі
     [[110, 300], [560, 290]].forEach(([x, top]) => {
       for (let k = 0; k < 5; k++) s += `<rect x="${x + k * 28}" y="${top - 22}" width="18" height="24"/>`;
-      s += `<rect x="${x}" y="${top}" width="130" height="${560 - top}"/>`;
-      s += archWin(x + 50, top + 40, 30, 54);
-      s += archWin(x + 50, top + 150, 30, 54);
-      s += line(`M${x},${top + 120} L${x + 40},${top + 120} M${x + 90},${top + 120} L${x + 130},${top + 120}`);
+      const t = `M${x},${top} L${x + 130},${top} L${x + 130},560 L${x},560 Z`;
+      s += shape(t) + P.clip(t, thin(line(bricksD(x, top, x + 130, 560, 32, 17))));
+      s += archWin(x + 48, top + 40, 34, 58) + archWin(x + 48, top + 150, 34, 58);
+      s += line(`M${x - 6},${top + 120} L${x + 136},${top + 120} L${x + 136},${top + 130} L${x - 6},${top + 130} Z`);
     });
-    s += line('M175,278 L175,230') + shape('M175,232 L210,242 L175,254 Z');
-    s += line('M625,268 L625,220') + shape('M625,222 L590,232 L625,244 Z');
-    return wrap(s);
+    s += line('M175,278 L175,226') + shape('M175,228 C190,224 202,234 216,231 L210,240 L216,249 C202,252 190,242 175,248 Z');
+    s += line('M625,268 L625,216') + shape('M625,218 C610,214 598,224 584,221 L590,230 L584,239 C598,242 610,232 625,238 Z');
+    [[60, 562, 120, 50], [215, 562, 90, 38], [720, 562, 120, 50], [595, 562, 80, 34]].forEach(([x, y, h, w]) => (s += pine(x, y, h, w)));
+    return P.svg(s);
   }
 
-  /* ---------- 5. Кинджали ---------- */
+  /* =================== 5. Кинджали =================== */
   function daggers() {
+    const P = new Page(55);
     const cx = 400, cy = 560;
     let s = '';
-    // стрічка з назвою
-    s += shape('M150,92 L60,92 L96,124 L60,160 L150,160 Z');
-    s += shape('M650,92 L740,92 L704,124 L740,160 L650,160 Z');
-    s += shape('M150,76 L650,76 L650,150 L150,150 Z');
-    s += `<text x="400" y="128" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="40" font-weight="bold" letter-spacing="3" stroke-width="2.5">ЧЕТВЕРТЕ КРИЛО</text>`;
-    [[70, 240], [730, 240], [70, 920], [730, 920]].forEach(([x, y]) => (s += star4(x, y, 22)));
-    s += flower(110, 935, 14, 5) + flower(690, 935, 14, 5);
+    // стрічка
+    s += shape('M150,92 L56,92 L94,124 L56,160 L150,160 Z') + shape('M650,92 L744,92 L706,124 L744,160 L650,160 Z');
+    s += shape('M150,150 L150,166 L168,150 Z') + shape('M650,150 L650,166 L632,150 Z');
+    s += shape('M150,74 C300,64 500,64 650,74 L650,150 C500,140 300,140 150,150 Z');
+    s += `<text x="400" y="127" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="40" font-weight="bold" letter-spacing="3" stroke-width="2.5">ЧЕТВЕРТЕ КРИЛО</text>`;
+    // кутові завитки
+    [[70, 250, 1], [730, 250, -1], [70, 910, 1], [730, 910, -1]].forEach(([x, y, d]) => {
+      s += star4(x, y, 18) + thin(line(spiralD(x + 34 * d, y + (y > 500 ? 30 : -26), 16, 1.5, 0, d)) + line(spiralD(x + 6 * d, y + (y > 500 ? -40 : 40), 12, 1.4, 90, -d)));
+    });
+    s += flower(118, 940, 11, 5) + flower(682, 940, 11, 5);
     // коло з орнаментом
-    s += circle(cx, cy, 350);
+    s += circle(cx, cy, 352);
     for (let i = 0; i < 24; i++) {
-      const a = i * 15;
-      const [px, py] = pt(cx, cy, 335, a);
-      const tx = -Math.sin(rad(a)), ty = Math.cos(rad(a));
-      s += leaf(px - (tx * 26) / 2, py - (ty * 26) / 2, a + 180, 26, 9, false);
+      const a = i * 15, [px, py] = pt(cx, cy, 336, a), tx = -Math.sin(rad(a)), ty = Math.cos(rad(a));
+      s += leaf(P, px - tx * 14, py - ty * 14, a + 180, 28, 9, 1);
     }
     s += circle(cx, cy, 320);
-    let rays = '';
-    for (let i = 0; i < 24; i++) {
-      const [x, y] = pt(cx, cy, 320, i * 15);
-      rays += `M${cx},${cy} L${r1(x)},${r1(y)} `;
+    // сектори з різними візерунками
+    const fills = [scalesD(80, 240, 720, 880, 12), wavesD(80, 240, 720, 880, 14, 5, 36), crackD(80, 240, 720, 880, 26, 0.3, 0.1), bricksD(80, 240, 720, 880, 22, 14)];
+    for (let i = 0; i < 16; i++) {
+      const a0 = i * 22.5, a1 = a0 + 22.5;
+      const sector = `M${fp(pt(cx, cy, 160, a0))} L${fp(pt(cx, cy, 320, a0))} A320,320 0 0 1 ${fp(pt(cx, cy, 320, a1))} L${fp(pt(cx, cy, 160, a1))} A160,160 0 0 0 ${fp(pt(cx, cy, 160, a0))} Z`;
+      s += shape(sector) + P.clip(sector, thin(line(fills[i % 4])));
     }
-    s += line(rays);
-    s += circle(cx, cy, 240, 'fill="none"') + circle(cx, cy, 150, 'fill="none"');
+    s += circle(cx, cy, 160);
+    for (let i = 0; i < 16; i++) s += leaf(P, ...pt(cx, cy, 160, i * 22.5 + 11.25), i * 22.5 + 11.25 - 90, 70, 18, 2);
+    s += circle(cx, cy, 82);
+    for (let i = 0; i < 8; i++) s += thin(line(`M${fp(pt(cx, cy, 30, i * 45))} L${fp(pt(cx, cy, 82, i * 45))}`));
+    s += circle(cx, cy, 30);
     // кинджали
     const dagger = (a) => {
       let d = `<g transform="translate(400,880) rotate(${a}) translate(0,-170)">`;
-      d += shape('M-18,0 L-18,-225 L0,-300 L18,-225 L18,0 Z');
-      d += line('M0,0 L0,-300');
-      d += shape('M-12,14 L12,14 L12,112 L-12,112 Z');
-      for (let y = 24; y <= 94; y += 14) d += line(`M-12,${y} L12,${y + 10}`);
-      d += shape('M-62,-8 L62,-8 C76,-8 76,14 62,14 L-62,14 C-76,14 -76,-8 -62,-8 Z');
-      d += circle(-42, 3, 6) + circle(42, 3, 6) + circle(0, 3, 7);
-      d += circle(0, 128, 18) + circle(0, 128, 8);
+      const blade = 'M-20,0 L-20,-220 C-14,-250 -6,-280 0,-305 C6,-280 14,-250 20,-220 L20,0 Z';
+      d += shape(blade);
+      let vine = '';
+      for (let k = 0; k < 7; k++) {
+        const y = -30 - k * 30, side = k % 2 ? 1 : -1;
+        vine += `M0,${y} Q${side * 14},${y - 8} ${side * 20},${y - 22} `;
+      }
+      d += P.clip(blade, thin(line(`M0,0 L0,-305 ${vine}`)));
+      const grip = 'M-13,14 L13,14 L13,112 L-13,112 Z';
+      d += shape(grip) + P.clip(grip, thin(line(Array.from({ length: 8 }, (_, k) => `M-14,${16 + k * 13} L14,${28 + k * 13} M14,${16 + k * 13} L-14,${28 + k * 13}`).join(' '))));
+      d += shape('M-62,-8 L62,-8 C80,-8 82,16 64,16 L-64,16 C-82,16 -80,-8 -62,-8 Z');
+      d += thin(line(spiralD(-66, 4, 9, 1.3, 0, 1)) + line(spiralD(66, 4, 9, 1.3, 180, -1)));
+      [[-38, 4], [38, 4]].forEach(([x, y]) => (d += shape(`M${x},${y - 8} L${x + 7},${y} L${x},${y + 8} L${x - 7},${y} Z`)));
+      d += circle(0, 4, 9) + thin(circle(0, 4, 4));
+      d += circle(0, 130, 20);
+      for (let k = 0; k < 6; k++) d += thin(line(`M${fp(pt(0, 130, 8, k * 60))} L${fp(pt(0, 130, 20, k * 60))}`));
+      d += circle(0, 130, 8);
       return d + '</g>';
     };
     s += dagger(-32) + dagger(32) + dagger(0);
-    return wrap(s);
+    return P.svg(s);
   }
 
-  /* ---------- 6. Мандала дракона ---------- */
+  /* =================== 6. Око дракона =================== */
   function mandala() {
+    const P = new Page(66);
     const cx = 400, cy = 520;
     let s = '';
-    [[75, 75, 135], [725, 75, 225], [75, 945, 45], [725, 945, 315]].forEach(([x, y, a]) => {
-      s += leaf(x, y, a - 25, 60, 15) + leaf(x, y, a + 25, 60, 15) + star4(x, y, 28);
+    [[70, 70, 1, 1], [730, 70, -1, 1], [70, 950, 1, -1], [730, 950, -1, -1]].forEach(([x, y, dx, dy]) => {
+      s += leaf(P, x + 8 * dx, y + 8 * dy, dx > 0 ? (dy > 0 ? 112 : 68) : dy > 0 ? 248 : 292, 70, 17, 3);
+      s += leaf(P, x + 8 * dx, y + 8 * dy, dx > 0 ? (dy > 0 ? 158 : 22) : dy > 0 ? 202 : 338, 70, 17, 3);
+      s += star4(x, y, 26);
+      s += thin(line(spiralD(x + 70 * dx, y + 14 * dy, 14, 1.5, 0, dx)) + line(spiralD(x + 14 * dx, y + 70 * dy, 14, 1.5, 90, dx)));
     });
-    s += circle(cx, cy, 365);
+    s += circle(cx, cy, 368);
     for (let i = 0; i < 24; i++) {
-      const [ax, ay] = pt(cx, cy, 300, i * 15);
-      const [bx, by] = pt(cx, cy, 300, (i + 1) * 15);
-      const [qx, qy] = pt(cx, cy, 412, i * 15 + 7.5);
-      s += shape(`M${r1(ax)},${r1(ay)} Q${r1(qx)},${r1(qy)} ${r1(bx)},${r1(by)} Z`);
-      const [dx, dy] = pt(cx, cy, 328, i * 15 + 7.5);
-      s += circle(dx, dy, 9);
-      const [ex, ey] = pt(cx, cy, 352, i * 15);
-      s += circle(ex, ey, 5);
+      const [ax, ay] = pt(cx, cy, 300, i * 15), [bx, by] = pt(cx, cy, 300, (i + 1) * 15), [qx, qy] = pt(cx, cy, 412, i * 15 + 7.5);
+      const sc = `M${f(ax)},${f(ay)} Q${f(qx)},${f(qy)} ${f(bx)},${f(by)} Z`;
+      s += shape(sc);
+      const [ix, iy] = pt(cx, cy, 300, i * 15 + 3), [jx, jy] = pt(cx, cy, 300, i * 15 + 12), [kx, ky] = pt(cx, cy, 372, i * 15 + 7.5);
+      s += thin(line(`M${f(ix)},${f(iy)} Q${f(kx)},${f(ky)} ${f(jx)},${f(jy)}`));
+      s += circle(...pt(cx, cy, 322, i * 15 + 7.5), 7);
+      s += circle(...pt(cx, cy, 356, i * 15), 5);
     }
-    s += circle(cx, cy, 300);
+    const ring1 = circleD(cx, cy, 300) + ' ' + circleD(cx, cy, 185);
+    s += circle(cx, cy, 300) + P.clip(ring1, thin(line(scalesD(cx - 300, cy - 300, cx + 300, cy + 300, 13))), true);
     for (let i = 0; i < 12; i++) {
       const a = i * 30;
-      const [x, y] = pt(cx, cy, 185, a);
-      s += leaf(x, y, a + 90, 105, 32);
-      const [sx, sy] = pt(cx, cy, 255, a + 15);
-      s += circle(sx, sy, 16);
-      const [tx, ty] = pt(cx, cy, 210, a + 15);
-      s += circle(tx, ty, 7);
+      s += feather(P, ...pt(cx, cy, 182, a), a + 90, 112, 32, 5);
+      const [sx, sy] = pt(cx, cy, 258, a + 15);
+      s += flower(sx, sy, 11, 6);
     }
     s += circle(cx, cy, 185);
+    const ring2 = circleD(cx, cy, 185) + ' ' + circleD(cx, cy, 110);
+    s += P.clip(ring2, thin(line(wavesD(cx - 185, cy - 185, cx + 185, cy + 185, 14, 5, 30))), true);
     for (let i = 0; i < 12; i++) {
       const a = i * 30 + 15;
-      const [x, y] = pt(cx, cy, 108, a);
-      s += leaf(x, y, a + 90, 72, 22);
+      s += leaf(P, ...pt(cx, cy, 108, a), a + 90, 74, 22, 2);
     }
     s += circle(cx, cy, 110);
     let zz = '';
-    for (let i = 0; i < 32; i++) {
-      const [x, y] = pt(cx, cy, i % 2 ? 86 : 110, i * 11.25);
-      zz += (i ? 'L' : 'M') + `${r1(x)},${r1(y)} `;
-    }
-    s += shape(zz + 'Z');
-    s += circle(cx, cy, 86);
-    s += shape(`M${cx - 70},${cy} C${cx - 35},${cy - 45} ${cx + 35},${cy - 45} ${cx + 70},${cy} C${cx + 35},${cy + 45} ${cx - 35},${cy + 45} ${cx - 70},${cy} Z`);
-    s += circle(cx, cy, 28);
-    s += `<ellipse cx="${cx}" cy="${cy}" rx="7" ry="24" fill="#111"/>`;
-    return wrap(s);
+    for (let i = 0; i < 32; i++) zz += (i ? 'L' : 'M') + fp(pt(cx, cy, i % 2 ? 86 : 110, i * 11.25)) + ' ';
+    s += shape(zz + 'Z') + circle(cx, cy, 86);
+    const eye = `M${cx - 72},${cy} C${cx - 36},${cy - 48} ${cx + 36},${cy - 48} ${cx + 72},${cy} C${cx + 36},${cy + 48} ${cx - 36},${cy + 48} ${cx - 72},${cy} Z`;
+    s += shape(eye) + P.clip(eye, circle(cx, cy, 34) + circle(cx, cy, 22) + thin(line(Array.from({ length: 16 }, (_, i) => `M${fp(pt(cx, cy, 22, i * 22.5))} L${fp(pt(cx, cy, 34, i * 22.5))}`).join(' '))) + `<ellipse cx="${cx}" cy="${cy}" rx="6" ry="20" fill="#111"/>` + circle(cx - 12, cy - 12, 5)) + line(eye);
+    return P.svg(s);
   }
 
-  /* ---------- 7. Політ ---------- */
+  /* =================== 7. Політ =================== */
   function flight() {
+    const P = new Page(77);
     let s = '';
-    [[90, 80, 12], [250, 60, 9], [530, 80, 11], [740, 230, 10], [60, 260, 10], [470, 140, 8], [300, 200, 9]]
-      .forEach(([x, y, r]) => (s += star4(x, y, r)));
-    s += circle(650, 120, 50) + circle(635, 105, 10) + circle(668, 135, 7);
-    s += flyDragon(140, 170, 0.6) + flyDragon(540, 200, 0.45);
-    s += shape('M20,980 L20,820 L130,700 L220,790 L330,680 L450,800 L560,690 L670,780 L780,700 L780,980 Z');
-    s += snowcap(130, 700) + snowcap(330, 680) + snowcap(560, 690);
-    s += line('M60,900 L160,880 M600,900 L720,880 M330,930 L440,915');
-    s += cloud(60, 650, 180) + cloud(560, 640, 180);
+    s += stars([[80, 80, 12], [250, 56, 9], [530, 74, 10], [745, 230, 9], [55, 250, 9], [470, 140, 7], [300, 190, 8], [160, 150, 3], [380, 90, 3], [600, 200, 3], [700, 60, 3]]);
+    s += moon(P, 650, 120, 54);
+    s += flyDragon(140, 170, 0.6) + flyDragon(545, 215, 0.45, -1);
+    s += mountains(P, [[80, 700], [170, 640], [260, 700], [350, 620], [440, 690], [540, 630], [640, 700], [730, 650]], 760, { snow: [1, 3, 5, 7], snowScale: 0.8, strata: 30 });
+    s += mountains(P, [[110, 780], [220, 720], [330, 800], [450, 730], [560, 810], [680, 740]], 840, { snow: [1, 3, 5], snowScale: 0.8, strata: 34 });
+    const river = smooth([[300, 990], [340, 940], [420, 900], [470, 860], [520, 850], [540, 860], [500, 880], [450, 920], [400, 960], [380, 990]], false) + ' Z';
+    s += shape(river) + P.clip(river, thin(line(wavesD(290, 840, 560, 990, 11, 3, 26))));
+    [[40, 990, 120, 50], [80, 995, 150, 60], [130, 990, 110, 46], [180, 995, 140, 56], [230, 992, 100, 42], [560, 995, 120, 50], [610, 990, 150, 60], [665, 995, 120, 50], [720, 990, 140, 56], [760, 995, 100, 42]].forEach(([x, y, h, w]) => (s += pine(x, y, h, w)));
+    s += cloud(40, 640, 200, 80, 4) + cloud(560, 630, 200, 80, 4);
     // крила
-    const wing =
-      shape('M380,430 C340,370 280,320 200,300 C150,290 100,305 60,340 C100,380 110,420 130,470 C160,470 190,490 210,520 C240,500 270,505 300,520 C320,495 345,480 375,480 Z') +
-      line('M200,300 L130,470 M200,300 L210,520 M200,300 L300,520') +
-      line('M378,455 C335,395 275,335 200,300');
+    const wingD = 'M380,440 C340,380 270,320 210,300 C160,285 100,300 60,330 Q130,390 95,470 Q165,465 170,530 Q225,480 270,535 Q330,480 372,492 Z';
+    const veins = (() => {
+      const mids = [[[60, 330], [130, 390], [95, 470]], [[95, 470], [165, 465], [170, 530]], [[170, 530], [225, 480], [270, 535]], [[270, 535], [330, 480], [372, 492]]];
+      let d = '';
+      mids.forEach(([a, c, b], i) => {
+        const m = [0.25 * a[0] + 0.5 * c[0] + 0.25 * b[0], 0.25 * a[1] + 0.5 * c[1] + 0.25 * b[1]];
+        const from = i === 3 ? [330, 400] : lerp([210, 300], i === 0 ? [60, 330] : [[95, 470], [170, 530], [270, 535]][i - 1], 0.45);
+        d += smooth([from, lerp(from, m, 0.5).map((v, k) => v + (k ? 6 : -6)), m], false) + ' ';
+      });
+      return d;
+    })();
+    const wing = shape(wingD) + P.clip(wingD, thin(line(veins))) +
+      line('M210,300 L95,470 M210,300 L170,530 M210,300 L270,535') + line('M378,462 C335,400 275,338 210,300') +
+      circle(210, 300, 8);
     s += wing + `<g transform="translate(800,0) scale(-1,1)">${wing}</g>`;
     // хвіст
-    s += shape('M388,600 C378,690 335,760 300,820 C285,845 295,870 320,872 C305,858 308,840 322,822 C365,760 410,690 414,602 Z');
-    s += shape('M318,866 L286,914 L342,902 Z');
-    s += shape('M370,560 L338,602 L356,606 L382,578 Z') + shape('M430,560 L462,602 L444,606 L418,578 Z');
-    s += shape('M380,300 C368,350 358,420 364,500 C370,560 385,600 400,625 C415,600 430,560 436,500 C442,420 432,350 420,300 Z');
-    [460, 500, 540, 580].forEach((y) => (s += shape(`M400,${y - 14} L408,${y} L400,${y + 14} L392,${y} Z`)));
-    // вершниця
-    s += line('M388,395 L370,415 M412,395 L430,415');
-    s += shape('M386,386 L414,386 L420,432 L380,432 Z');
+    const tail = ribbon([[400, 600], [396, 680], [378, 750], [345, 812], [318, 860], [316, 895]], [18, 16, 13, 10, 7, 4]);
+    s += shape(tail) + P.clip(tail, thin(line(scalesD(290, 590, 420, 910, 7))));
+    s += shape('M316,886 C300,900 290,915 286,932 C300,926 318,926 334,930 C330,914 326,900 316,886 Z');
+    s += shape('M368,560 C352,575 340,590 334,606 L344,610 L350,600 L356,612 L364,604 C370,590 378,578 384,572 Z');
+    s += shape('M432,560 C448,575 460,590 466,606 L456,610 L450,600 L444,612 L436,604 C430,590 422,578 416,572 Z');
+    // тіло
+    const body = smooth([[385, 300], [372, 350], [362, 420], [362, 500], [372, 560], [388, 610], [400, 632], [412, 610], [428, 560], [438, 500], [438, 420], [428, 350], [415, 300]]);
+    s += shape(body) + P.clip(body, thin(line(scalesD(350, 290, 450, 640, 9))));
+    [460, 495, 530, 565, 598].forEach((y) => (s += shape(`M400,${y - 15} L409,${y} L400,${y + 15} L391,${y} Z`)));
+    // вершниця з плащем
+    s += shape(smooth([[386, 392], [414, 392], [426, 430], [434, 476], [412, 466], [400, 482], [388, 466], [366, 476], [374, 430]]));
+    s += thin(line('M400,400 L400,474 M390,420 L380,470 M410,420 L420,470'));
+    s += line('M388,395 L370,418 M412,395 L430,418');
+    s += shape('M388,384 L412,384 L416,404 L384,404 Z');
     s += circle(400, 372, 12);
-    s += line('M408,363 C424,372 420,392 428,404');
+    s += line('M406,364 C424,372 418,392 428,404 C432,410 430,418 426,422');
     // голова
-    s += shape('M383,215 L352,165 L395,200 Z') + shape('M417,215 L448,165 L405,200 Z');
-    s += shape('M372,272 C370,232 385,202 400,190 C415,202 430,232 428,272 C428,296 417,312 400,318 C383,312 372,296 372,272 Z');
-    s += `<ellipse cx="387" cy="250" rx="5" ry="9" fill="#111"/><ellipse cx="413" cy="250" rx="5" ry="9" fill="#111"/>`;
-    s += circle(393, 300, 3, 'fill="#111"') + circle(407, 300, 3, 'fill="#111"');
-    return wrap(s);
+    const horn = (pts) => { const d = smooth(pts); return shape(d) + P.clip(d, thin(line(ridges(pts[0], pts[3], 3, 12)))); };
+    s += horn([[384, 216], [366, 196], [346, 168], [334, 140], [356, 162], [378, 188], [394, 204]]);
+    s += horn([[416, 216], [434, 196], [454, 168], [466, 140], [444, 162], [422, 188], [406, 204]]);
+    const head = smooth([[400, 180], [418, 194], [430, 225], [432, 265], [426, 296], [412, 316], [400, 322], [388, 316], [374, 296], [368, 265], [370, 225], [382, 194]]);
+    s += shape(head) + P.clip(head, thin(line(scalesD(360, 190, 440, 260, 7))));
+    s += shape(smooth([[376, 248], [388, 240], [398, 248], [388, 256]])) + shape(smooth([[424, 248], [412, 240], [402, 248], [412, 256]]));
+    s += `<ellipse cx="388" cy="248" rx="2.5" ry="6" fill="#111"/><ellipse cx="412" cy="248" rx="2.5" ry="6" fill="#111"/>`;
+    s += circle(393, 304, 3, 'fill="#111"') + circle(407, 304, 3, 'fill="#111"');
+    s += thin(line('M400,196 L400,236 M372,276 C380,282 386,284 392,284 M428,276 C420,282 414,284 408,284'));
+    return P.svg(s);
   }
 
-  /* ---------- 8. Вітраж ---------- */
+  /* =================== 8. Вітраж =================== */
   function glass() {
+    const P = new Page(88);
     let s = '';
     const outer = 'M110,980 L110,420 C110,225 255,85 400,35 C545,85 690,225 690,420 L690,980 Z';
     const win = 'M140,970 L140,420 C140,240 270,110 400,60 C530,110 660,240 660,420 L660,970 Z';
-    [[60, 70, 16], [740, 70, 16], [55, 200, 12], [745, 200, 12], [60, 330, 10], [740, 330, 10]].forEach(([x, y, r]) => (s += star4(x, y, r)));
-    s += line('M65,980 C50,850 80,700 60,440') + line('M735,980 C750,850 720,700 740,440');
-    [[62, 900, -40], [60, 800, 40], [68, 700, -40], [62, 600, 40], [60, 500, -35]].forEach(([x, y, a]) => {
-      s += leaf(x, y, a, 34, 10, false) + leaf(800 - x, y, -a, 34, 10, false);
+    s += stars([[60, 70, 15], [740, 70, 15], [55, 200, 11], [745, 200, 11], [60, 320, 9], [740, 320, 9], [140, 60, 3], [660, 60, 3]]);
+    // лози з листям
+    s += line(smooth([[65, 980], [50, 860], [78, 740], [52, 620], [70, 470]], false)) + line(smooth([[735, 980], [750, 860], [722, 740], [748, 620], [730, 470]], false));
+    [[60, 920, -40], [62, 840, 40], [66, 760, -40], [62, 680, 40], [58, 600, -40], [66, 520, 40]].forEach(([x, y, a]) => {
+      s += leaf(P, x, y, a, 40, 12, 2) + leaf(P, 800 - x, y, -a, 40, 12, 2);
     });
+    s += flower(70, 462, 12, 5) + flower(730, 462, 12, 5);
     s += shape(outer);
-    for (let k = 1; k < 8; k++) {
-      const t = k / 8;
-      const a = cubic([110, 420], [110, 225], [255, 85], [400, 35], t);
-      const b = cubic([140, 420], [140, 240], [270, 110], [400, 60], t);
-      s += line(`M${r1(a[0])},${r1(a[1])} L${r1(b[0])},${r1(b[1])}`);
-      s += line(`M${r1(800 - a[0])},${r1(a[1])} L${r1(800 - b[0])},${r1(b[1])}`);
+    for (let k = 1; k < 10; k++) {
+      const t = k / 10;
+      const a = cubic([110, 420], [110, 225], [255, 85], [400, 35], t), b = cubic([140, 420], [140, 240], [270, 110], [400, 60], t);
+      s += line(`M${fp(a)} L${fp(b)}`) + line(`M${f(800 - a[0])},${f(a[1])} L${f(800 - b[0])},${f(b[1])}`);
     }
-    for (let y = 500; y < 980; y += 80) s += line(`M110,${y} L140,${y} M660,${y} L690,${y}`);
+    for (let y = 480; y < 980; y += 60) s += line(`M110,${y} L140,${y} M660,${y} L690,${y}`);
     s += line('M110,420 L140,420 M660,420 L690,420');
-    s += shape(win);
-    const lead =
-      'M100,330 L700,560 M100,560 L700,330 M100,760 L700,640 M100,640 L700,780 M100,840 L700,800 ' +
-      'M260,0 L260,1000 M540,0 L540,1000 M100,470 L700,470 M100,200 L700,200';
-    s += `<g clip-path="url(#win)">${line(lead)}</g>`;
-    // троянда
-    s += circle(400, 290, 105);
-    for (let i = 0; i < 8; i++) s += `<ellipse cx="400" cy="235" rx="18" ry="38" transform="rotate(${i * 45} 400 290)"/>`;
-    s += circle(400, 290, 22);
-    // крила та щит
-    [[-60, 150], [-80, 130], [-100, 112], [-120, 92]].forEach(([a, l]) => {
-      s += leaf(338, 625, a, l, 22);
-      s += leaf(462, 625, -a, l, 22);
-    });
-    s += shape('M330,560 L470,560 L470,650 C470,700 435,730 400,752 C365,730 330,700 330,650 Z');
-    s += `<text x="400" y="680" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="76" font-weight="bold" stroke-width="3">IV</text>`;
+    s += shape('M384,40 L416,40 L410,70 L390,70 Z');
+    // вікно з неправильними шибками
+    s += shape(win) + P.clip(win, line(crackD(140, 60, 660, 970, 50, 0.3, 0.12)));
+    // роза з ажуром
+    s += circle(400, 290, 112);
+    for (let i = 0; i < 12; i++) s += circle(...pt(400, 290, 92, i * 30), 18);
+    s += circle(400, 290, 74);
+    for (let i = 0; i < 8; i++) s += `<path d="M400,290 C414,270 414,240 400,222 C386,240 386,270 400,290 Z" transform="rotate(${i * 45} 400 290)"/>`;
+    s += thin(Array.from({ length: 8 }, (_, i) => `<path d="M400,280 L400,232" fill="none" transform="rotate(${i * 45} 400 290)"/>`).join(''));
+    s += circle(400, 290, 20) + thin(circle(400, 290, 10));
+    // крила з пір'ям
+    const wingRow = (x, dir) => {
+      let o = '';
+      [[-58, 160], [-74, 148], [-90, 136], [-106, 122], [-122, 104], [-138, 86]].forEach(([a, l]) => (o += feather(P, x, 632, a * dir, l, 22, 5)));
+      [[-64, 100], [-86, 92], [-108, 84], [-130, 70]].forEach(([a, l]) => (o += feather(P, x, 626, a * dir, l, 18, 3)));
+      return o;
+    };
+    s += wingRow(342, 1) + wingRow(458, -1);
+    // щит
+    const shield = 'M326,556 L474,556 L474,650 C474,702 438,732 400,756 C362,732 326,702 326,650 Z';
+    s += shape(shield) + shape('M340,570 L460,570 L460,648 C460,692 430,718 400,738 C370,718 340,692 340,648 Z');
+    s += `<text x="400" y="680" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="74" font-weight="bold" stroke-width="3">IV</text>`;
+    s += star4(400, 590, 10);
     // підвіконня
     s += `<rect x="140" y="880" width="520" height="90"/>`;
     for (let i = 0; i < 5; i++) {
       const x = 192 + i * 104;
-      s += shape(`M${x},895 L${x + 26},925 L${x},955 L${x - 26},925 Z`);
+      s += shape(`M${x},893 C${x + 10},905 ${x + 18},915 ${x + 28},925 C${x + 18},935 ${x + 10},945 ${x},957 C${x - 10},945 ${x - 18},935 ${x - 28},925 C${x - 18},915 ${x - 10},905 ${x},893 Z`) + circle(x, 925, 7);
     }
-    return wrap(s, `<clipPath id="win"><path d="${win}"/></clipPath>`);
+    s += thin(line('M140,890 L660,890 M140,960 L660,960'));
+    return P.svg(s);
   }
 
   window.FW_PAGES = [
-    { id: 'tairn', title: 'Тейрн', subtitle: 'Чорний дракон під повним місяцем', svg: tairn() },
-    { id: 'andarna', title: 'Андарна', subtitle: 'Маленька драконка з пір’ястим хвостом', svg: andarna() },
-    { id: 'basgiath', title: 'Басгіат', subtitle: 'Військовий коледж на скелі', svg: basgiath() },
-    { id: 'parapet', title: 'Парапет', subtitle: 'Вузький міст над прірвою', svg: parapet() },
-    { id: 'daggers', title: 'Кинджали', subtitle: 'Зброя вершниці та «Четверте крило»', svg: daggers() },
-    { id: 'mandala', title: 'Око дракона', subtitle: 'Мандала з пір’ям і лускою', svg: mandala() },
-    { id: 'flight', title: 'Політ', subtitle: 'Вершниця на драконі над горами', svg: flight() },
-    { id: 'glass', title: 'Вітраж', subtitle: 'Емблема крила у стрілчастому вікні', svg: glass() },
+    { id: 'tairn', v: 2, title: 'Тейрн', subtitle: 'Чорний дракон під повним місяцем', svg: tairn() },
+    { id: 'andarna', v: 2, title: 'Андарна', subtitle: 'Маленька драконка з пір’ястим хвостом', svg: andarna() },
+    { id: 'basgiath', v: 2, title: 'Басгіат', subtitle: 'Військовий коледж на скелі', svg: basgiath() },
+    { id: 'parapet', v: 2, title: 'Парапет', subtitle: 'Вузький міст над прірвою', svg: parapet() },
+    { id: 'daggers', v: 2, title: 'Кинджали', subtitle: 'Зброя вершниці та «Четверте крило»', svg: daggers() },
+    { id: 'mandala', v: 2, title: 'Око дракона', subtitle: 'Мандала з пір’ям і лускою', svg: mandala() },
+    { id: 'flight', v: 2, title: 'Політ', subtitle: 'Вершниця на драконі над горами', svg: flight() },
+    { id: 'glass', v: 2, title: 'Вітраж', subtitle: 'Емблема крила у стрілчастому вікні', svg: glass() },
   ];
 })();
