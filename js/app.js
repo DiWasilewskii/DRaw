@@ -3,6 +3,8 @@
   'use strict';
 
   const W = 1000, H = 1250;           // внутрішня роздільність полотна (4:5)
+  const LS = 2.5;                      // контур і номери малюються у 2,5 раза детальніше — чіткі при наближенні
+  const LW = W * LS, LH = H * LS;
   const WALL_LUMA = 170;               // пікселі, темніші за це, вважаються контуром
   const MAX_HISTORY = 12;
   const STORE = 'fw4:';
@@ -31,11 +33,13 @@
   const wrap = $('#canvas-wrap'), stage = $('#stage');
   const colorCv = $('#color-layer'), lineCv = $('#line-layer'), numCv = $('#num-layer');
   const nctx = numCv.getContext('2d');
-  numCv.width = W; numCv.height = H;
+  numCv.width = LW; numCv.height = LH;
+  nctx.scale(LS, LS);                  // далі номери ставимо в координатах W×H
   const cctx = colorCv.getContext('2d', { willReadFrequently: true });
-  const lctx = lineCv.getContext('2d', { willReadFrequently: true });
-  colorCv.width = lineCv.width = W;
-  colorCv.height = lineCv.height = H;
+  const lctx = lineCv.getContext('2d');
+  colorCv.width = W; colorCv.height = H;
+  lineCv.width = LW; lineCv.height = LH;
+  lctx.imageSmoothingQuality = 'high';
 
   const state = {
     page: null, tool: 'fill', color: '#e8b923', size: 20, zoom: 1,
@@ -151,9 +155,9 @@
     const lines = await loadImg(lineSrc(page));
     if (state.page !== page) return;
     lctx.fillStyle = '#fff';
-    lctx.fillRect(0, 0, W, H);
-    lctx.drawImage(lines, 0, 0, W, H);
-    computeWall();
+    lctx.fillRect(0, 0, LW, LH);
+    lctx.drawImage(lines, 0, 0, LW, LH);
+    computeWall(lines);
 
     cctx.globalCompositeOperation = 'source-over';
     cctx.fillStyle = '#fff';
@@ -178,8 +182,15 @@
     window.scrollTo(0, 0);
   }
 
-  function computeWall() {
-    const d = lctx.getImageData(0, 0, W, H).data;
+  // межі для заливки рахуємо в роздільності кольорового шару
+  function computeWall(lines) {
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const x = cv.getContext('2d', { willReadFrequently: true });
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, W, H);
+    x.drawImage(lines, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H).data;
     const wall = new Uint8Array(W * H);
     for (let i = 0, o = 0; i < wall.length; i++, o += 4) {
       wall[i] = (d[o] * 3 + d[o + 1] * 6 + d[o + 2]) / 10 < WALL_LUMA ? 1 : 0;
@@ -265,9 +276,9 @@
       if (i >= W && !mark[i - W] && !wall[i - W]) { mark[i - W] = 1; stack[sp++] = i - W; }
       if (i < W * (H - 1) && !mark[i + W] && !wall[i + W]) { mark[i + W] = 1; stack[sp++] = i + W; }
     }
-    // розширюємо заливку на 3 px під лінії, щоб не було білих ореолів
+    // розширюємо заливку на 2 px під лінії, щоб не було білих ореолів
     let from = 0, to = n;
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < 2; pass++) {
       for (let k = from; k < to; k++) {
         const i = list[k], px = i % W;
         const nb = [px > 0 ? i - 1 : -1, px < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i < W * (H - 1) ? i + W : -1];
@@ -536,7 +547,10 @@
     if (!state.pbn) return;
     const { lab, regions, pal } = state.pbn;
     const d = cctx.getImageData(0, 0, W, H).data;
-    const img = nctx.getImageData(0, 0, W, H), o = img.data;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const x = cv.getContext('2d');
+    const img = x.createImageData(W, H), o = img.data;
     const c = pal[state.num];
     const want = new Uint8Array(regions.length);
     let any = 0;
@@ -545,7 +559,8 @@
     for (let i = 0; i < W * H; i++) {
       if (lab[i] >= 0 && want[lab[i]]) { const q = i * 4; o[q] = c[0]; o[q + 1] = c[1]; o[q + 2] = c[2]; o[q + 3] = 110; }
     }
-    nctx.putImageData(img, 0, 0);
+    x.putImageData(img, 0, 0);
+    nctx.drawImage(cv, 0, 0);
     setTimeout(refreshNumbers, 1400);
   }
 
@@ -830,9 +845,10 @@
   $('#download').addEventListener('click', () => {
     if (!state.page) return;
     const out = document.createElement('canvas');
-    out.width = W; out.height = H;
+    out.width = LW; out.height = LH;
     const o = out.getContext('2d');
-    o.drawImage(colorCv, 0, 0);
+    o.imageSmoothingQuality = 'high';
+    o.drawImage(colorCv, 0, 0, LW, LH);
     o.globalCompositeOperation = 'multiply';
     o.drawImage(lineCv, 0, 0);
     out.toBlob((blob) => {
@@ -851,9 +867,9 @@
     if (state.mode === 'numbers' && state.pbn) {
       // друк контуру з номерами та легендою кольорів
       const out = document.createElement('canvas');
-      out.width = W; out.height = H;
+      out.width = LW; out.height = LH;
       const o = out.getContext('2d');
-      o.fillStyle = '#fff'; o.fillRect(0, 0, W, H);
+      o.fillStyle = '#fff'; o.fillRect(0, 0, LW, LH);
       const keep = state.num; state.num = -1; refreshNumbers(); state.num = keep;
       o.drawImage(numCv, 0, 0);
       o.globalCompositeOperation = 'multiply';
